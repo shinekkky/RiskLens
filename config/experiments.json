@@ -1,0 +1,36 @@
+{
+  "experiment_id": "EXP-2026-09-001",
+  "name": "新客首贷提额策略",
+  "hypothesis": "对新客首贷提额 20% 可提升转化率，同时不显著推高退款率与风险成本",
+  "start_date": "2026-09-01",
+  "end_date": "2026-10-31",
+  "alpha": 0.05,
+  "power": 0.8,
+  "daily_users": 3333,
+  "primary_metric": {
+    "key": "conversion_rate",
+    "name": "转化率",
+    "baseline": 0.08,
+    "mde_relative": 0.15
+  },
+  "secondary_metrics": [
+    {
+      "key": "gmv_per_user",
+      "name": "人均GMV"
+    }
+  ],
+  "guardrails": [
+    {
+      "key": "refund_rate",
+      "name": "退款率（占成交）",
+      "max_increase_pp": 0.005,
+      "direction": "up_bad"
+    },
+    {
+      "key": "gmv_per_user",
+      "name": "人均GMV",
+      "min_increase_ratio": -0.02,
+      "direction": "down_bad"
+    }
+  ]
+}

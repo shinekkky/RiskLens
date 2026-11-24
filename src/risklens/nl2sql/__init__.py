@@ -1,0 +1,52 @@
+"""NL2SQL：解析、SQL 生成、安全校验。"""
+from .generator import (
+    COMPONENTS,
+    SQLGenerationError,
+    SQLPlan,
+    build_component_query,
+    build_concentration_query,
+    build_metric_query,
+    build_query,
+    build_top_customers_query,
+    build_trend_query,
+    resolve_window,
+)
+from .parser import (
+    INTENT_ANOMALY,
+    INTENT_ATTRIBUTION,
+    INTENT_COMPARE,
+    INTENT_CUSTOMER,
+    INTENT_LABELS,
+    INTENT_OVERVIEW,
+    INTENT_RANK,
+    INTENT_TREND,
+    QuerySpec,
+    parse_question,
+)
+from .validator import SQLValidationError, ValidationReport, validate_sql
+
+__all__ = [
+    "COMPONENTS",
+    "SQLGenerationError",
+    "SQLPlan",
+    "build_component_query",
+    "build_concentration_query",
+    "build_metric_query",
+    "build_query",
+    "build_top_customers_query",
+    "build_trend_query",
+    "resolve_window",
+    "INTENT_ANOMALY",
+    "INTENT_ATTRIBUTION",
+    "INTENT_COMPARE",
+    "INTENT_CUSTOMER",
+    "INTENT_LABELS",
+    "INTENT_OVERVIEW",
+    "INTENT_RANK",
+    "INTENT_TREND",
+    "QuerySpec",
+    "parse_question",
+    "SQLValidationError",
+    "ValidationReport",
+    "validate_sql",
+]

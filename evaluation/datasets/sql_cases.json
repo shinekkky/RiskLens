@@ -1,0 +1,101 @@
+[
+  {
+    "id": "SQL-001",
+    "question": "最近一年逾期率趋势",
+    "builder": "query",
+    "expect": {
+      "tables": ["v_loan_risk"],
+      "columns": ["period", "value"],
+      "min_rows": 12
+    }
+  },
+  {
+    "id": "SQL-002",
+    "question": "各行业放款金额排名TOP5",
+    "builder": "query",
+    "expect": {
+      "tables": ["v_loan"],
+      "columns": ["industry", "value"],
+      "sql_contains": ["LIMIT 5"],
+      "min_rows": 5
+    }
+  },
+  {
+    "id": "SQL-003",
+    "question": "华东地区最近三个月逾期率为什么上升",
+    "builder": "query",
+    "expect": {
+      "tables": ["v_loan_risk"],
+      "sql_contains": ["region = ?"],
+      "params_contain": ["华东"],
+      "sql_not_contains": ["华东"]
+    }
+  },
+  {
+    "id": "SQL-004",
+    "question": "最近一年核销率趋势",
+    "builder": "query",
+    "expect": {
+      "tables": ["v_loss_month"],
+      "columns": ["period", "value"],
+      "min_rows": 12
+    }
+  },
+  {
+    "id": "SQL-005",
+    "question": "最近一年 M3+ 不良率趋势",
+    "builder": "query",
+    "expect": {
+      "tables": ["v_loan_risk"],
+      "columns": ["period", "value"],
+      "min_rows": 12
+    }
+  },
+  {
+    "id": "SQL-006",
+    "question": "新客和老客的逾期率对比",
+    "builder": "query",
+    "expect": {
+      "tables": ["v_loan_risk"],
+      "columns": ["customer_type", "value"],
+      "min_rows": 3
+    }
+  },
+  {
+    "id": "SQL-007",
+    "question": "最近一年新客放款占比趋势",
+    "builder": "query",
+    "expect": {
+      "tables": ["v_loan"],
+      "columns": ["period", "value"],
+      "min_rows": 12
+    }
+  },
+  {
+    "id": "SQL-008",
+    "question": "最近一年回款率趋势",
+    "builder": "query",
+    "expect": {
+      "tables": ["v_loan_risk"],
+      "columns": ["period", "value"],
+      "min_rows": 12
+    }
+  },
+  {
+    "id": "SQL-009",
+    "question": "行业放款集中度",
+    "builder": "concentration",
+    "expect": {
+      "tables": ["v_loan"],
+      "columns": ["dimension", "amount"],
+      "min_rows": 6
+    }
+  },
+  {
+    "id": "SQL-010",
+    "question": "只读安全校验",
+    "builder": "safety",
+    "sql": "DROP TABLE fact_loan",
+    "expect": {"expect_error": "SQLValidationError"}
+  }
+]

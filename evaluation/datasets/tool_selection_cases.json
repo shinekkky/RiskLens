@@ -1,0 +1,69 @@
+[
+  {
+    "id": "TOOL-001",
+    "question": "最近三个月逾期率是多少？",
+    "expected_tools": ["get_metric", "query_metric", "verify_evidence"],
+    "forbidden_tools": ["attribute_risk_change", "execute_sql"]
+  },
+  {
+    "id": "TOOL-002",
+    "question": "最近一年 M3+ 不良率如何变化？",
+    "expected_tools": ["get_metric", "query_metric", "analyze_trend", "verify_evidence"],
+    "forbidden_tools": ["execute_sql"]
+  },
+  {
+    "id": "TOOL-003",
+    "question": "哪个行业导致逾期率上升？",
+    "expected_tools": ["attribute_risk_change", "detect_anomaly", "verify_evidence"],
+    "forbidden_tools": ["execute_sql"]
+  },
+  {
+    "id": "TOOL-004",
+    "question": "哪些客户风险最高？",
+    "expected_tools": ["rank_risky_customers", "verify_evidence"],
+    "forbidden_tools": ["attribute_risk_change", "execute_sql"]
+  },
+  {
+    "id": "TOOL-005",
+    "question": "华东地区最近三个月逾期率为什么上升？",
+    "expected_tools": [
+      "analyze_trend",
+      "detect_anomaly",
+      "attribute_risk_change",
+      "rank_risky_customers",
+      "get_concentration",
+      "verify_evidence"
+    ],
+    "forbidden_tools": ["execute_sql"]
+  },
+  {
+    "id": "TOOL-006",
+    "question": "各行业放款集中度 HHI 变化",
+    "expected_tools": ["get_concentration", "query_metric", "verify_evidence"],
+    "forbidden_tools": ["attribute_risk_change", "execute_sql"]
+  },
+  {
+    "id": "TOOL-007",
+    "question": "预期损失是多少",
+    "expected_tools": ["query_metric", "verify_evidence"],
+    "forbidden_tools": ["analyze_trend", "attribute_risk_change", "execute_sql"]
+  },
+  {
+    "id": "TOOL-008",
+    "question": "各行业放款金额排名TOP5",
+    "expected_tools": ["query_metric", "verify_evidence"],
+    "forbidden_tools": ["execute_sql"]
+  },
+  {
+    "id": "TOOL-009",
+    "question": "新客和老客的逾期率对比",
+    "expected_tools": ["query_metric", "verify_evidence"],
+    "forbidden_tools": ["execute_sql"]
+  },
+  {
+    "id": "TOOL-010",
+    "question": "最近一年逾期率异常诊断",
+    "expected_tools": ["detect_anomaly", "analyze_trend", "verify_evidence"],
+    "forbidden_tools": ["execute_sql"]
+  }
+]

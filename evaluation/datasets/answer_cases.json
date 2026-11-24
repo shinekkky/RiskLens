@@ -1,0 +1,95 @@
+[
+  {
+    "id": "ANS-001",
+    "question": "华东地区最近三个月逾期率为什么上升？",
+    "expected_task_type": "comprehensive_diagnosis",
+    "expected_status": "completed",
+    "keywords": ["住宿餐饮", "新增客户", "高风险客户"],
+    "kinds_include": ["verified_fact", "possible_cause", "hypothesis", "action"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  },
+  {
+    "id": "ANS-002",
+    "question": "华南地区最近三个月风险为什么恶化？",
+    "expected_task_type": "comprehensive_diagnosis",
+    "expected_status": "completed",
+    "keywords": ["趋势"],
+    "kinds_include": ["verified_fact", "possible_cause", "action"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  },
+  {
+    "id": "ANS-003",
+    "question": "最近三个月逾期率是多少？",
+    "expected_task_type": "metric_query",
+    "expected_status": "completed",
+    "keywords": ["逾期率"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  },
+  {
+    "id": "ANS-004",
+    "question": "最近一年 M3+ 不良率如何变化？",
+    "expected_task_type": "trend_analysis",
+    "expected_status": "completed",
+    "keywords": ["M3+", "趋势"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  },
+  {
+    "id": "ANS-005",
+    "question": "哪个行业导致逾期率上升？",
+    "expected_task_type": "risk_attribution",
+    "expected_status": "completed",
+    "keywords": ["行业", "风险效应"],
+    "kinds_include": ["verified_fact", "possible_cause", "action"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  },
+  {
+    "id": "ANS-006",
+    "question": "哪些客户风险最高？",
+    "expected_task_type": "customer_analysis",
+    "expected_status": "completed",
+    "keywords": ["高风险客户", "M3+"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  },
+  {
+    "id": "ANS-007",
+    "question": "预期损失是多少？",
+    "expected_task_type": "metric_query",
+    "expected_status": "completed",
+    "keywords": ["预期损失", "PD", "LGD", "EAD"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  },
+  {
+    "id": "ANS-008",
+    "question": "各行业放款集中度 HHI 变化",
+    "expected_task_type": "metric_query",
+    "expected_status": "completed",
+    "keywords": ["HHI", "CR3"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  },
+  {
+    "id": "ANS-009",
+    "question": "最近一年核销率趋势",
+    "expected_task_type": "trend_analysis",
+    "expected_status": "completed",
+    "keywords": ["核销率", "趋势"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  },
+  {
+    "id": "ANS-010",
+    "question": "华南地区最近三个月回收率怎么样",
+    "expected_task_type": "trend_analysis",
+    "expected_status": "completed",
+    "keywords": ["回收率"],
+    "min_evidence_coverage": 1.0,
+    "max_unsupported_rate": 0.0
+  }
+]

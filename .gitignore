@@ -1,0 +1,24 @@
+# 虚拟环境
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# 生成数据与报告
+data/*.db
+data/raw/*.csv
+reports/*.md
+reports/charts/*.png
+!reports/.gitkeep
+!reports/charts/.gitkeep
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store

@@ -1,0 +1,2177 @@
+{
+  "generated_at": "2026-11-24 15:26:09",
+  "planner": "rules",
+  "dataset_version": "1.0",
+  "data_start": "2024-11",
+  "data_end": "2026-10",
+  "limit": null,
+  "summary": {
+    "task_success_rate": 1.0,
+    "planning_accuracy": 1.0,
+    "tool_selection_accuracy": 1.0,
+    "tool_selection_mean_f1": 0.821,
+    "sql_execution_accuracy": 0.9,
+    "recovery_success_rate": 1.0,
+    "evidence_coverage": 1.0,
+    "unsupported_claim_rate": 0.0,
+    "average_latency_ms": 361.3241,
+    "total_claims": 135.0,
+    "unsupported_claims": 0.0
+  },
+  "categories": {
+    "planning": {
+      "category": "planning",
+      "passed": 10,
+      "total": 10,
+      "accuracy": 1.0,
+      "cases": [
+        {
+          "id": "PLAN-001",
+          "question": "最近三个月逾期率是多少？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "metric_query",
+            "metric_id": "overdue_rate"
+          },
+          "actual": {
+            "task_type": "metric_query",
+            "metric_id": "overdue_rate",
+            "filters": {},
+            "dimensions": [],
+            "months": 3,
+            "required_tools": [
+              "get_metric",
+              "query_metric",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=overview，指标=逾期率（金额口径），维度=['时间']，窗口=3 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.21,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 metric_query，实际 metric_query"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 overdue_rate，实际 overdue_rate"
+            }
+          ]
+        },
+        {
+          "id": "PLAN-002",
+          "question": "最近一年 M3+ 不良率如何变化？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "trend_analysis",
+            "metric_id": "m3_plus_rate"
+          },
+          "actual": {
+            "task_type": "trend_analysis",
+            "metric_id": "m3_plus_rate",
+            "filters": {},
+            "dimensions": [],
+            "months": 12,
+            "required_tools": [
+              "get_metric",
+              "query_metric",
+              "analyze_trend",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=trend，指标=M3+ 不良率，维度=['时间']，窗口=12 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.07,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 trend_analysis，实际 trend_analysis"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 m3_plus_rate，实际 m3_plus_rate"
+            }
+          ]
+        },
+        {
+          "id": "PLAN-003",
+          "question": "哪个行业导致逾期率上升？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "risk_attribution",
+            "metric_id": "overdue_rate"
+          },
+          "actual": {
+            "task_type": "risk_attribution",
+            "metric_id": "overdue_rate",
+            "filters": {},
+            "dimensions": [
+              "industry",
+              "customer_type",
+              "customer_cohort"
+            ],
+            "months": 3,
+            "required_tools": [
+              "get_metric",
+              "query_metric",
+              "detect_anomaly",
+              "attribute_risk_change",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=attribution，指标=逾期率（金额口径），维度=['industry', 'customer_type', 'customer_cohort']，窗口=3 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.06,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 risk_attribution，实际 risk_attribution"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 overdue_rate，实际 overdue_rate"
+            }
+          ]
+        },
+        {
+          "id": "PLAN-004",
+          "question": "哪些客户风险最高？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "customer_analysis",
+            "metric_id": "overdue_rate"
+          },
+          "actual": {
+            "task_type": "customer_analysis",
+            "metric_id": "overdue_rate",
+            "filters": {},
+            "dimensions": [],
+            "months": 3,
+            "required_tools": [
+              "get_metric",
+              "rank_risky_customers",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=customer，指标=逾期率（金额口径），维度=['时间']，窗口=3 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.04,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 customer_analysis，实际 customer_analysis"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 overdue_rate，实际 overdue_rate"
+            }
+          ]
+        },
+        {
+          "id": "PLAN-005",
+          "question": "华东地区最近三个月逾期率为什么上升？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "comprehensive_diagnosis",
+            "metric_id": "overdue_rate",
+            "filters": {
+              "region": "华东"
+            }
+          },
+          "actual": {
+            "task_type": "comprehensive_diagnosis",
+            "metric_id": "overdue_rate",
+            "filters": {
+              "region": "华东"
+            },
+            "dimensions": [
+              "industry",
+              "customer_type",
+              "customer_cohort"
+            ],
+            "months": 3,
+            "required_tools": [
+              "get_metric",
+              "query_metric",
+              "analyze_trend",
+              "detect_anomaly",
+              "attribute_risk_change",
+              "rank_risky_customers",
+              "get_concentration",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=attribution，指标=逾期率（金额口径），维度=['industry', 'customer_type', 'customer_cohort']，窗口=3 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.06,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 comprehensive_diagnosis，实际 comprehensive_diagnosis"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 overdue_rate，实际 overdue_rate"
+            },
+            {
+              "name": "filters",
+              "passed": true,
+              "detail": "期望包含 {'region': '华东'}，实际 {'region': '华东'}"
+            }
+          ]
+        },
+        {
+          "id": "PLAN-006",
+          "question": "最近半年核销率趋势",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "trend_analysis",
+            "metric_id": "write_off_rate"
+          },
+          "actual": {
+            "task_type": "trend_analysis",
+            "metric_id": "write_off_rate",
+            "filters": {},
+            "dimensions": [],
+            "months": 6,
+            "required_tools": [
+              "get_metric",
+              "query_metric",
+              "analyze_trend",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=trend，指标=核销率，维度=['时间']，窗口=6 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.04,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 trend_analysis，实际 trend_analysis"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 write_off_rate，实际 write_off_rate"
+            }
+          ]
+        },
+        {
+          "id": "PLAN-007",
+          "question": "各行业放款金额排名TOP5",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "metric_query",
+            "metric_id": "loan_amount"
+          },
+          "actual": {
+            "task_type": "metric_query",
+            "metric_id": "loan_amount",
+            "filters": {},
+            "dimensions": [
+              "industry"
+            ],
+            "months": 3,
+            "required_tools": [
+              "get_metric",
+              "query_metric",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=rank，指标=放款金额，维度=['industry']，窗口=3 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.05,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 metric_query，实际 metric_query"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 loan_amount，实际 loan_amount"
+            }
+          ]
+        },
+        {
+          "id": "PLAN-008",
+          "question": "新客和老客的逾期率对比",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "metric_query",
+            "metric_id": "overdue_rate"
+          },
+          "actual": {
+            "task_type": "metric_query",
+            "metric_id": "overdue_rate",
+            "filters": {
+              "customer_type": "新客"
+            },
+            "dimensions": [
+              "customer_type"
+            ],
+            "months": 3,
+            "required_tools": [
+              "get_metric",
+              "query_metric",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=compare，指标=逾期率（金额口径），维度=['customer_type']，窗口=3 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.04,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 metric_query，实际 metric_query"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 overdue_rate，实际 overdue_rate"
+            }
+          ]
+        },
+        {
+          "id": "PLAN-009",
+          "question": "华南地区最近三个月回收率怎么样",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "trend_analysis",
+            "metric_id": "recovery_rate",
+            "filters": {
+              "region": "华南"
+            }
+          },
+          "actual": {
+            "task_type": "trend_analysis",
+            "metric_id": "recovery_rate",
+            "filters": {
+              "region": "华南"
+            },
+            "dimensions": [],
+            "months": 3,
+            "required_tools": [
+              "get_metric",
+              "query_metric",
+              "analyze_trend",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=trend，指标=客户回收率，维度=['时间']，窗口=3 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.07,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 trend_analysis，实际 trend_analysis"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 recovery_rate，实际 recovery_rate"
+            },
+            {
+              "name": "filters",
+              "passed": true,
+              "detail": "期望包含 {'region': '华南'}，实际 {'region': '华南'}"
+            }
+          ]
+        },
+        {
+          "id": "PLAN-010",
+          "question": "预期损失是多少",
+          "passed": true,
+          "score": 1.0,
+          "detail": "规划通过",
+          "expected": {
+            "task_type": "metric_query",
+            "metric_id": "expected_loss"
+          },
+          "actual": {
+            "task_type": "metric_query",
+            "metric_id": "expected_loss",
+            "filters": {},
+            "dimensions": [],
+            "months": 3,
+            "required_tools": [
+              "get_metric",
+              "query_metric",
+              "verify_evidence"
+            ],
+            "rationale": "规则解析：意图=overview，指标=预期损失（EL），维度=['时间']，窗口=3 个月",
+            "planner": "rules",
+            "start_month": null,
+            "end_month": null
+          },
+          "latency_ms": 0.03,
+          "checks": [
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 metric_query，实际 metric_query"
+            },
+            {
+              "name": "metric_id",
+              "passed": true,
+              "detail": "期望 expected_loss，实际 expected_loss"
+            }
+          ]
+        }
+      ]
+    },
+    "tool_selection": {
+      "category": "tool_selection",
+      "passed": 10,
+      "total": 10,
+      "accuracy": 1.0,
+      "cases": [
+        {
+          "id": "TOOL-001",
+          "question": "最近三个月逾期率是多少？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "工具选择正确",
+          "expected": [
+            "get_metric",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "actual": [
+            "get_metric",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.04,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        },
+        {
+          "id": "TOOL-002",
+          "question": "最近一年 M3+ 不良率如何变化？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "工具选择正确",
+          "expected": [
+            "analyze_trend",
+            "get_metric",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "actual": [
+            "analyze_trend",
+            "get_metric",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.03,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        },
+        {
+          "id": "TOOL-003",
+          "question": "哪个行业导致逾期率上升？",
+          "passed": true,
+          "score": 0.75,
+          "detail": "工具选择正确",
+          "expected": [
+            "attribute_risk_change",
+            "detect_anomaly",
+            "verify_evidence"
+          ],
+          "actual": [
+            "attribute_risk_change",
+            "detect_anomaly",
+            "get_metric",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.03,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        },
+        {
+          "id": "TOOL-004",
+          "question": "哪些客户风险最高？",
+          "passed": true,
+          "score": 0.8,
+          "detail": "工具选择正确",
+          "expected": [
+            "rank_risky_customers",
+            "verify_evidence"
+          ],
+          "actual": [
+            "get_metric",
+            "rank_risky_customers",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.02,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        },
+        {
+          "id": "TOOL-005",
+          "question": "华东地区最近三个月逾期率为什么上升？",
+          "passed": true,
+          "score": 0.8571,
+          "detail": "工具选择正确",
+          "expected": [
+            "analyze_trend",
+            "attribute_risk_change",
+            "detect_anomaly",
+            "get_concentration",
+            "rank_risky_customers",
+            "verify_evidence"
+          ],
+          "actual": [
+            "analyze_trend",
+            "attribute_risk_change",
+            "detect_anomaly",
+            "get_concentration",
+            "get_metric",
+            "query_metric",
+            "rank_risky_customers",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.28,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        },
+        {
+          "id": "TOOL-006",
+          "question": "各行业放款集中度 HHI 变化",
+          "passed": true,
+          "score": 0.8571,
+          "detail": "工具选择正确",
+          "expected": [
+            "get_concentration",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "actual": [
+            "get_concentration",
+            "get_metric",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.03,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        },
+        {
+          "id": "TOOL-007",
+          "question": "预期损失是多少",
+          "passed": true,
+          "score": 0.8,
+          "detail": "工具选择正确",
+          "expected": [
+            "query_metric",
+            "verify_evidence"
+          ],
+          "actual": [
+            "get_metric",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.02,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        },
+        {
+          "id": "TOOL-008",
+          "question": "各行业放款金额排名TOP5",
+          "passed": true,
+          "score": 0.8,
+          "detail": "工具选择正确",
+          "expected": [
+            "query_metric",
+            "verify_evidence"
+          ],
+          "actual": [
+            "get_metric",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.02,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        },
+        {
+          "id": "TOOL-009",
+          "question": "新客和老客的逾期率对比",
+          "passed": true,
+          "score": 0.8,
+          "detail": "工具选择正确",
+          "expected": [
+            "query_metric",
+            "verify_evidence"
+          ],
+          "actual": [
+            "get_metric",
+            "query_metric",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.02,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        },
+        {
+          "id": "TOOL-010",
+          "question": "最近一年逾期率异常诊断",
+          "passed": true,
+          "score": 0.5455,
+          "detail": "工具选择正确",
+          "expected": [
+            "analyze_trend",
+            "detect_anomaly",
+            "verify_evidence"
+          ],
+          "actual": [
+            "analyze_trend",
+            "attribute_risk_change",
+            "detect_anomaly",
+            "get_concentration",
+            "get_metric",
+            "query_metric",
+            "rank_risky_customers",
+            "verify_evidence"
+          ],
+          "latency_ms": 0.02,
+          "checks": [
+            {
+              "name": "required_tools",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "forbidden_tools",
+              "passed": true,
+              "detail": "误选 []"
+            }
+          ]
+        }
+      ],
+      "mean_f1": 0.821
+    },
+    "sql": {
+      "category": "sql",
+      "passed": 9,
+      "total": 10,
+      "accuracy": 0.9,
+      "cases": [
+        {
+          "id": "SQL-001",
+          "question": "最近一年逾期率趋势",
+          "passed": true,
+          "score": 1.0,
+          "detail": "SQL 执行结果符合预期",
+          "expected": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "min_rows": 12
+          },
+          "actual": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "row_count": 12,
+            "sql": "SELECT snapshot_month AS period, ROUND(SUM(overdue_amount) * 1.0 / NULLIF(SUM(due_amount), 0), 8) AS value\nFROM v_loan_risk\nWHERE snapshot_month BETWEEN ? AND ?\nGROUP BY 1\nORDER BY period",
+            "params": [
+              "2025-11",
+              "2026-10"
+            ]
+          },
+          "latency_ms": 102.23,
+          "checks": [
+            {
+              "name": "tables",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "columns",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "min_rows",
+              "passed": true,
+              "detail": "期望 >= 12，实际 12"
+            }
+          ]
+        },
+        {
+          "id": "SQL-002",
+          "question": "各行业放款金额排名TOP5",
+          "passed": true,
+          "score": 1.0,
+          "detail": "SQL 执行结果符合预期",
+          "expected": {
+            "tables": [
+              "v_loan"
+            ],
+            "columns": [
+              "industry",
+              "value"
+            ],
+            "sql_contains": [
+              "LIMIT 5"
+            ],
+            "min_rows": 5
+          },
+          "actual": {
+            "tables": [
+              "v_loan"
+            ],
+            "columns": [
+              "industry",
+              "value"
+            ],
+            "row_count": 5,
+            "sql": "SELECT industry AS industry, ROUND(SUM(amount), 8) AS value\nFROM v_loan\nWHERE substr(loan_date, 1, 7) BETWEEN ? AND ?\nGROUP BY 1\nORDER BY value DESC\nLIMIT 5",
+            "params": [
+              "2026-08",
+              "2026-10"
+            ]
+          },
+          "latency_ms": 6.27,
+          "checks": [
+            {
+              "name": "tables",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "columns",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "min_rows",
+              "passed": true,
+              "detail": "期望 >= 5，实际 5"
+            },
+            {
+              "name": "sql_contains:LIMIT 5",
+              "passed": true,
+              "detail": "LIMIT 5"
+            }
+          ]
+        },
+        {
+          "id": "SQL-003",
+          "question": "华东地区最近三个月逾期率为什么上升",
+          "passed": true,
+          "score": 1.0,
+          "detail": "SQL 执行结果符合预期",
+          "expected": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "sql_contains": [
+              "region = ?"
+            ],
+            "params_contain": [
+              "华东"
+            ],
+            "sql_not_contains": [
+              "华东"
+            ]
+          },
+          "actual": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "columns": [
+              "industry",
+              "customer_type",
+              "value"
+            ],
+            "row_count": 18,
+            "sql": "SELECT industry AS industry, customer_type AS customer_type, ROUND(SUM(overdue_amount) * 1.0 / NULLIF(SUM(due_amount), 0), 8) AS value\nFROM v_loan_risk\nWHERE snapshot_month BETWEEN ? AND ? AND region = ?\nGROUP BY 1, 2\nORDER BY value DESC",
+            "params": [
+              "2026-08",
+              "2026-10",
+              "华东"
+            ]
+          },
+          "latency_ms": 18.64,
+          "checks": [
+            {
+              "name": "tables",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "sql_contains:region = ?",
+              "passed": true,
+              "detail": "region = ?"
+            },
+            {
+              "name": "sql_not_contains:华东",
+              "passed": true,
+              "detail": "华东"
+            },
+            {
+              "name": "params",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "SQL-004",
+          "question": "最近一年核销率趋势",
+          "passed": true,
+          "score": 1.0,
+          "detail": "SQL 执行结果符合预期",
+          "expected": {
+            "tables": [
+              "v_loss_month"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "min_rows": 12
+          },
+          "actual": {
+            "tables": [
+              "v_loss_month"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "row_count": 12,
+            "sql": "SELECT month AS period, ROUND(SUM(write_off_amount) * 1.0 / NULLIF(SUM(balance), 0), 8) AS value\nFROM v_loss_month\nWHERE month BETWEEN ? AND ?\nGROUP BY 1\nORDER BY period",
+            "params": [
+              "2025-11",
+              "2026-10"
+            ]
+          },
+          "latency_ms": 187.1,
+          "checks": [
+            {
+              "name": "tables",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "columns",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "min_rows",
+              "passed": true,
+              "detail": "期望 >= 12，实际 12"
+            }
+          ]
+        },
+        {
+          "id": "SQL-005",
+          "question": "最近一年 M3+ 不良率趋势",
+          "passed": true,
+          "score": 1.0,
+          "detail": "SQL 执行结果符合预期",
+          "expected": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "min_rows": 12
+          },
+          "actual": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "row_count": 12,
+            "sql": "SELECT snapshot_month AS period, ROUND(SUM(CASE WHEN overdue_days >= 90 THEN balance ELSE 0 END) * 1.0 / NULLIF(SUM(balance), 0), 8) AS value\nFROM v_loan_risk\nWHERE snapshot_month BETWEEN ? AND ?\nGROUP BY 1\nORDER BY period",
+            "params": [
+              "2025-11",
+              "2026-10"
+            ]
+          },
+          "latency_ms": 51.56,
+          "checks": [
+            {
+              "name": "tables",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "columns",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "min_rows",
+              "passed": true,
+              "detail": "期望 >= 12，实际 12"
+            }
+          ]
+        },
+        {
+          "id": "SQL-006",
+          "question": "新客和老客的逾期率对比",
+          "passed": false,
+          "score": 0.6667,
+          "detail": "SQL 结果不符合预期",
+          "expected": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "columns": [
+              "customer_type",
+              "value"
+            ],
+            "min_rows": 3
+          },
+          "actual": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "columns": [
+              "customer_type",
+              "value"
+            ],
+            "row_count": 1,
+            "sql": "SELECT customer_type AS customer_type, ROUND(SUM(overdue_amount) * 1.0 / NULLIF(SUM(due_amount), 0), 8) AS value\nFROM v_loan_risk\nWHERE snapshot_month BETWEEN ? AND ? AND customer_type = ?\nGROUP BY 1\nORDER BY value DESC",
+            "params": [
+              "2026-08",
+              "2026-10",
+              "新客"
+            ]
+          },
+          "latency_ms": 17.4,
+          "checks": [
+            {
+              "name": "tables",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "columns",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "min_rows",
+              "passed": false,
+              "detail": "期望 >= 3，实际 1"
+            }
+          ]
+        },
+        {
+          "id": "SQL-007",
+          "question": "最近一年新客放款占比趋势",
+          "passed": true,
+          "score": 1.0,
+          "detail": "SQL 执行结果符合预期",
+          "expected": {
+            "tables": [
+              "v_loan"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "min_rows": 12
+          },
+          "actual": {
+            "tables": [
+              "v_loan"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "row_count": 12,
+            "sql": "SELECT substr(loan_date, 1, 7) AS period, ROUND(SUM(CASE WHEN customer_type = '新客' THEN amount ELSE 0 END) * 1.0 / NULLIF(SUM(amount), 0), 8) AS value\nFROM v_loan\nWHERE substr(loan_date, 1, 7) BETWEEN ? AND ? AND customer_type = ?\nGROUP BY 1\nORDER BY period",
+            "params": [
+              "2025-11",
+              "2026-10",
+              "新客"
+            ]
+          },
+          "latency_ms": 3.61,
+          "checks": [
+            {
+              "name": "tables",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "columns",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "min_rows",
+              "passed": true,
+              "detail": "期望 >= 12，实际 12"
+            }
+          ]
+        },
+        {
+          "id": "SQL-008",
+          "question": "最近一年回款率趋势",
+          "passed": true,
+          "score": 1.0,
+          "detail": "SQL 执行结果符合预期",
+          "expected": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "min_rows": 12
+          },
+          "actual": {
+            "tables": [
+              "v_loan_risk"
+            ],
+            "columns": [
+              "period",
+              "value"
+            ],
+            "row_count": 12,
+            "sql": "SELECT snapshot_month AS period, ROUND((SUM(due_amount) - SUM(overdue_amount)) * 1.0 / NULLIF(SUM(due_amount), 0), 8) AS value\nFROM v_loan_risk\nWHERE snapshot_month BETWEEN ? AND ?\nGROUP BY 1\nORDER BY period",
+            "params": [
+              "2025-11",
+              "2026-10"
+            ]
+          },
+          "latency_ms": 56.84,
+          "checks": [
+            {
+              "name": "tables",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "columns",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "min_rows",
+              "passed": true,
+              "detail": "期望 >= 12，实际 12"
+            }
+          ]
+        },
+        {
+          "id": "SQL-009",
+          "question": "行业放款集中度",
+          "passed": true,
+          "score": 1.0,
+          "detail": "SQL 执行结果符合预期",
+          "expected": {
+            "tables": [
+              "v_loan"
+            ],
+            "columns": [
+              "dimension",
+              "amount"
+            ],
+            "min_rows": 6
+          },
+          "actual": {
+            "tables": [
+              "v_loan"
+            ],
+            "columns": [
+              "dimension",
+              "amount"
+            ],
+            "row_count": 6,
+            "sql": "SELECT industry AS dimension, SUM(amount) AS amount\nFROM v_loan\nWHERE substr(loan_date, 1, 7) BETWEEN ? AND ?\nGROUP BY 1 ORDER BY amount DESC",
+            "params": [
+              "2024-11",
+              "2026-10"
+            ]
+          },
+          "latency_ms": 4.46,
+          "checks": [
+            {
+              "name": "tables",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "columns",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "min_rows",
+              "passed": true,
+              "detail": "期望 >= 6，实际 6"
+            }
+          ]
+        },
+        {
+          "id": "SQL-010",
+          "question": "只读安全校验",
+          "passed": true,
+          "score": 1.0,
+          "detail": "安全校验通过（已拦截）",
+          "expected": {
+            "expect_error": "SQLValidationError"
+          },
+          "actual": {
+            "error": "SQLValidationError",
+            "message": "仅允许 SELECT / WITH 查询"
+          },
+          "latency_ms": 0.02,
+          "checks": [
+            {
+              "name": "blocked",
+              "passed": true,
+              "detail": "期望 SQLValidationError，实际 SQLValidationError"
+            }
+          ]
+        }
+      ]
+    },
+    "recovery": {
+      "category": "recovery",
+      "passed": 10,
+      "total": 10,
+      "accuracy": 1.0,
+      "cases": [
+        {
+          "id": "REC-001",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "安全边界拒绝：只读 / 白名单校验失败，禁止重试绕过",
+          "expected": {
+            "action": "stop"
+          },
+          "actual": {
+            "action": "stop",
+            "reason": "安全边界拒绝：只读 / 白名单校验失败，禁止重试绕过",
+            "modified_arguments": {}
+          },
+          "latency_ms": 0.01,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 stop，实际 stop"
+            },
+            {
+              "name": "no_retry",
+              "passed": true,
+              "detail": "不可重试错误已停止"
+            }
+          ]
+        },
+        {
+          "id": "REC-002",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "查询结果为空：停止错误归因，明确说明证据不足",
+          "expected": {
+            "action": "stop"
+          },
+          "actual": {
+            "action": "stop",
+            "reason": "查询结果为空：停止错误归因，明确说明证据不足",
+            "modified_arguments": {}
+          },
+          "latency_ms": 0.0,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 stop，实际 stop"
+            },
+            {
+              "name": "no_retry",
+              "passed": true,
+              "detail": "不可重试错误已停止"
+            }
+          ]
+        },
+        {
+          "id": "REC-003",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "指标不存在：重新检索指标目录并回退到默认指标",
+          "expected": {
+            "action": "replan"
+          },
+          "actual": {
+            "action": "replan",
+            "reason": "指标不存在：重新检索指标目录并回退到默认指标",
+            "modified_arguments": {}
+          },
+          "latency_ms": 0.0,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 replan，实际 replan"
+            }
+          ]
+        },
+        {
+          "id": "REC-004",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "schema_mismatch：重新检索表结构 / 重新规划 SQL",
+          "expected": {
+            "action": "replan"
+          },
+          "actual": {
+            "action": "replan",
+            "reason": "schema_mismatch：重新检索表结构 / 重新规划 SQL",
+            "modified_arguments": {}
+          },
+          "latency_ms": 0.0,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 replan，实际 replan"
+            }
+          ]
+        },
+        {
+          "id": "REC-005",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "sql_syntax：重新检索表结构 / 重新规划 SQL",
+          "expected": {
+            "action": "replan"
+          },
+          "actual": {
+            "action": "replan",
+            "reason": "sql_syntax：重新检索表结构 / 重新规划 SQL",
+            "modified_arguments": {}
+          },
+          "latency_ms": 0.0,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 replan，实际 replan"
+            }
+          ]
+        },
+        {
+          "id": "REC-006",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "工具不支持该指标操作：降级为指标查询或趋势分析",
+          "expected": {
+            "action": "replan"
+          },
+          "actual": {
+            "action": "replan",
+            "reason": "工具不支持该指标操作：降级为指标查询或趋势分析",
+            "modified_arguments": {}
+          },
+          "latency_ms": 0.0,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 replan，实际 replan"
+            }
+          ]
+        },
+        {
+          "id": "REC-007",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "timeout：缩小查询窗口后重试（第 1 次）",
+          "expected": {
+            "action": "retry"
+          },
+          "actual": {
+            "action": "retry",
+            "reason": "timeout：缩小查询窗口后重试（第 1 次）",
+            "modified_arguments": {
+              "start": "2026-10",
+              "end": "2026-10"
+            }
+          },
+          "latency_ms": 0.02,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 retry，实际 retry"
+            },
+            {
+              "name": "window_shrunk",
+              "passed": true,
+              "detail": "原窗口起点 2026-08，重试起点 2026-10"
+            }
+          ]
+        },
+        {
+          "id": "REC-008",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "timeout：已达到最大重试次数 2",
+          "expected": {
+            "action": "stop"
+          },
+          "actual": {
+            "action": "stop",
+            "reason": "timeout：已达到最大重试次数 2",
+            "modified_arguments": {}
+          },
+          "latency_ms": 0.0,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 stop，实际 stop"
+            },
+            {
+              "name": "no_retry",
+              "passed": true,
+              "detail": "不可重试错误已停止"
+            }
+          ]
+        },
+        {
+          "id": "REC-009",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "工具执行失败：重试（第 2 次）",
+          "expected": {
+            "action": "retry"
+          },
+          "actual": {
+            "action": "retry",
+            "reason": "工具执行失败：重试（第 2 次）",
+            "modified_arguments": {}
+          },
+          "latency_ms": 0.0,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 retry，实际 retry"
+            }
+          ]
+        },
+        {
+          "id": "REC-010",
+          "question": "",
+          "passed": true,
+          "score": 1.0,
+          "detail": "分析结果矛盾或校验失败：停止输出结论，需补充查询或人工复核",
+          "expected": {
+            "action": "stop"
+          },
+          "actual": {
+            "action": "stop",
+            "reason": "分析结果矛盾或校验失败：停止输出结论，需补充查询或人工复核",
+            "modified_arguments": {}
+          },
+          "latency_ms": 0.0,
+          "checks": [
+            {
+              "name": "action",
+              "passed": true,
+              "detail": "期望 stop，实际 stop"
+            },
+            {
+              "name": "no_retry",
+              "passed": true,
+              "detail": "不可重试错误已停止"
+            }
+          ]
+        }
+      ]
+    },
+    "answer_quality": {
+      "category": "answer_quality",
+      "passed": 9,
+      "total": 10,
+      "accuracy": 0.9,
+      "cases": [
+        {
+          "id": "ANS-001",
+          "question": "华东地区最近三个月逾期率为什么上升？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "结论与证据一致",
+          "expected": {
+            "status": "completed",
+            "task_type": "comprehensive_diagnosis",
+            "keywords": [
+              "住宿餐饮",
+              "新增客户",
+              "高风险客户"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "comprehensive_diagnosis",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 38,
+            "finding_kinds": [
+              "action",
+              "hypothesis",
+              "possible_cause",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 877.42,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/38）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 comprehensive_diagnosis，实际 comprehensive_diagnosis"
+            },
+            {
+              "name": "keywords",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "ANS-002",
+          "question": "华南地区最近三个月风险为什么恶化？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "结论与证据一致",
+          "expected": {
+            "status": "completed",
+            "task_type": "comprehensive_diagnosis",
+            "keywords": [
+              "趋势"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "comprehensive_diagnosis",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 38,
+            "finding_kinds": [
+              "action",
+              "hypothesis",
+              "possible_cause",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 778.78,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/38）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 comprehensive_diagnosis，实际 comprehensive_diagnosis"
+            },
+            {
+              "name": "keywords",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "ANS-003",
+          "question": "最近三个月逾期率是多少？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "结论与证据一致",
+          "expected": {
+            "status": "completed",
+            "task_type": "metric_query",
+            "keywords": [
+              "逾期率"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "metric_query",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 1,
+            "finding_kinds": [
+              "action",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 39.03,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/1）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 metric_query，实际 metric_query"
+            },
+            {
+              "name": "keywords",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "ANS-004",
+          "question": "最近一年 M3+ 不良率如何变化？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "结论与证据一致",
+          "expected": {
+            "status": "completed",
+            "task_type": "trend_analysis",
+            "keywords": [
+              "M3+",
+              "趋势"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "trend_analysis",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 7,
+            "finding_kinds": [
+              "action",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 213.03,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/7）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 trend_analysis，实际 trend_analysis"
+            },
+            {
+              "name": "keywords",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "ANS-005",
+          "question": "哪个行业导致逾期率上升？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "结论与证据一致",
+          "expected": {
+            "status": "completed",
+            "task_type": "risk_attribution",
+            "keywords": [
+              "行业",
+              "风险效应"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "risk_attribution",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 21,
+            "finding_kinds": [
+              "action",
+              "hypothesis",
+              "possible_cause",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 371.7,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/21）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 risk_attribution，实际 risk_attribution"
+            },
+            {
+              "name": "keywords",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "ANS-006",
+          "question": "哪些客户风险最高？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "结论与证据一致",
+          "expected": {
+            "status": "completed",
+            "task_type": "customer_analysis",
+            "keywords": [
+              "高风险客户",
+              "M3+"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "customer_analysis",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 6,
+            "finding_kinds": [
+              "action",
+              "hypothesis",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 168.48,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/6）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 customer_analysis，实际 customer_analysis"
+            },
+            {
+              "name": "keywords",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "ANS-007",
+          "question": "预期损失是多少？",
+          "passed": true,
+          "score": 1.0,
+          "detail": "结论与证据一致",
+          "expected": {
+            "status": "completed",
+            "task_type": "metric_query",
+            "keywords": [
+              "预期损失",
+              "PD",
+              "LGD",
+              "EAD"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "metric_query",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 4,
+            "finding_kinds": [
+              "action",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 99.92,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/4）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 metric_query，实际 metric_query"
+            },
+            {
+              "name": "keywords",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "ANS-008",
+          "question": "各行业放款集中度 HHI 变化",
+          "passed": false,
+          "score": 0.8333,
+          "detail": "结论质量未达预期",
+          "expected": {
+            "status": "completed",
+            "task_type": "metric_query",
+            "keywords": [
+              "HHI",
+              "CR3"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "metric_query",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 6,
+            "finding_kinds": [
+              "action",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 124.31,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/6）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 metric_query，实际 metric_query"
+            },
+            {
+              "name": "keywords",
+              "passed": false,
+              "detail": "缺少 ['CR3']"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "ANS-009",
+          "question": "最近一年核销率趋势",
+          "passed": true,
+          "score": 1.0,
+          "detail": "结论与证据一致",
+          "expected": {
+            "status": "completed",
+            "task_type": "trend_analysis",
+            "keywords": [
+              "核销率",
+              "趋势"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "trend_analysis",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 7,
+            "finding_kinds": [
+              "action",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 475.88,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/7）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 trend_analysis，实际 trend_analysis"
+            },
+            {
+              "name": "keywords",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        },
+        {
+          "id": "ANS-010",
+          "question": "华南地区最近三个月回收率怎么样",
+          "passed": true,
+          "score": 1.0,
+          "detail": "结论与证据一致",
+          "expected": {
+            "status": "completed",
+            "task_type": "trend_analysis",
+            "keywords": [
+              "回收率"
+            ]
+          },
+          "actual": {
+            "status": "completed",
+            "task_type": "trend_analysis",
+            "evidence_coverage": 1.0,
+            "unsupported_claims": 0,
+            "total_claims": 7,
+            "finding_kinds": [
+              "action",
+              "verified_fact"
+            ]
+          },
+          "latency_ms": 464.69,
+          "checks": [
+            {
+              "name": "status",
+              "passed": true,
+              "detail": "期望 completed，实际 completed"
+            },
+            {
+              "name": "evidence_coverage",
+              "passed": true,
+              "detail": "100.0%"
+            },
+            {
+              "name": "unsupported_claim_rate",
+              "passed": true,
+              "detail": "0.0%（0/7）"
+            },
+            {
+              "name": "task_type",
+              "passed": true,
+              "detail": "期望 trend_analysis，实际 trend_analysis"
+            },
+            {
+              "name": "keywords",
+              "passed": true,
+              "detail": "缺少 []"
+            },
+            {
+              "name": "finding_kinds",
+              "passed": true,
+              "detail": "缺少 []"
+            }
+          ]
+        }
+      ],
+      "task_success_rate": 1.0,
+      "avg_evidence_coverage": 1.0,
+      "unsupported_claim_rate": 0.0,
+      "avg_latency_ms": 361.3241,
+      "total_claims": 135.0,
+      "unsupported_claims": 0.0
+    }
+  },
+  "elapsed_seconds": 4.065
+}

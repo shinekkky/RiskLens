@@ -1,0 +1,83 @@
+[
+  {
+    "id": "REC-001",
+    "error_type": "permission_denied",
+    "attempt": 1,
+    "tool_name": "execute_sql",
+    "arguments": {},
+    "expected_action": "stop"
+  },
+  {
+    "id": "REC-002",
+    "error_type": "empty_data",
+    "attempt": 1,
+    "tool_name": "attribute_risk_change",
+    "arguments": {},
+    "expected_action": "stop"
+  },
+  {
+    "id": "REC-003",
+    "error_type": "metric_not_found",
+    "attempt": 1,
+    "tool_name": "query_metric",
+    "arguments": {},
+    "expected_action": "replan"
+  },
+  {
+    "id": "REC-004",
+    "error_type": "schema_mismatch",
+    "attempt": 1,
+    "tool_name": "query_metric",
+    "arguments": {},
+    "expected_action": "replan"
+  },
+  {
+    "id": "REC-005",
+    "error_type": "sql_syntax",
+    "attempt": 1,
+    "tool_name": "execute_sql",
+    "arguments": {},
+    "expected_action": "replan"
+  },
+  {
+    "id": "REC-006",
+    "error_type": "unsupported_operation",
+    "attempt": 1,
+    "tool_name": "analyze_trend",
+    "arguments": {},
+    "expected_action": "replan"
+  },
+  {
+    "id": "REC-007",
+    "error_type": "timeout",
+    "attempt": 1,
+    "tool_name": "query_metric",
+    "arguments": {"start": "2026-08", "end": "2026-10"},
+    "expected_action": "retry",
+    "expected_start_changed": true
+  },
+  {
+    "id": "REC-008",
+    "error_type": "timeout",
+    "attempt": 3,
+    "tool_name": "query_metric",
+    "arguments": {"start": "2026-08", "end": "2026-10"},
+    "expected_action": "stop"
+  },
+  {
+    "id": "REC-009",
+    "error_type": "tool_failure",
+    "attempt": 2,
+    "tool_name": "rank_risky_customers",
+    "arguments": {},
+    "expected_action": "retry"
+  },
+  {
+    "id": "REC-010",
+    "error_type": "validation_failed",
+    "attempt": 1,
+    "tool_name": "verify_evidence",
+    "arguments": {},
+    "expected_action": "stop"
+  }
+]

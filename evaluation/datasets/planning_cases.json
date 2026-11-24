@@ -1,0 +1,60 @@
+[
+  {
+    "id": "PLAN-001",
+    "question": "最近三个月逾期率是多少？",
+    "expected": {"task_type": "metric_query", "metric_id": "overdue_rate"}
+  },
+  {
+    "id": "PLAN-002",
+    "question": "最近一年 M3+ 不良率如何变化？",
+    "expected": {"task_type": "trend_analysis", "metric_id": "m3_plus_rate"}
+  },
+  {
+    "id": "PLAN-003",
+    "question": "哪个行业导致逾期率上升？",
+    "expected": {"task_type": "risk_attribution", "metric_id": "overdue_rate"}
+  },
+  {
+    "id": "PLAN-004",
+    "question": "哪些客户风险最高？",
+    "expected": {"task_type": "customer_analysis", "metric_id": "overdue_rate"}
+  },
+  {
+    "id": "PLAN-005",
+    "question": "华东地区最近三个月逾期率为什么上升？",
+    "expected": {
+      "task_type": "comprehensive_diagnosis",
+      "metric_id": "overdue_rate",
+      "filters": {"region": "华东"}
+    }
+  },
+  {
+    "id": "PLAN-006",
+    "question": "最近半年核销率趋势",
+    "expected": {"task_type": "trend_analysis", "metric_id": "write_off_rate"}
+  },
+  {
+    "id": "PLAN-007",
+    "question": "各行业放款金额排名TOP5",
+    "expected": {"task_type": "metric_query", "metric_id": "loan_amount"}
+  },
+  {
+    "id": "PLAN-008",
+    "question": "新客和老客的逾期率对比",
+    "expected": {"task_type": "metric_query", "metric_id": "overdue_rate"}
+  },
+  {
+    "id": "PLAN-009",
+    "question": "华南地区最近三个月回收率怎么样",
+    "expected": {
+      "task_type": "trend_analysis",
+      "metric_id": "recovery_rate",
+      "filters": {"region": "华南"}
+    }
+  },
+  {
+    "id": "PLAN-010",
+    "question": "预期损失是多少",
+    "expected": {"task_type": "metric_query", "metric_id": "expected_loss"}
+  }
+]
