@@ -24,12 +24,18 @@ class RecoveryDecision:
     action: str
     reason: str
     modified_arguments: dict = field(default_factory=dict)
+    #: 该恢复是否保持原始业务语义。改变过滤、窗口、指标、维度的恢复必须标记为
+    #: False，执行器会拒绝应用，避免把「范围变了的结果」冒充原任务成功。
+    equivalent: bool = True
+    semantic_changes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
             "action": self.action,
             "reason": self.reason,
             "modified_arguments": self.modified_arguments,
+            "equivalent": self.equivalent,
+            "semantic_changes": list(self.semantic_changes),
         }
 
 
@@ -108,10 +114,17 @@ class RecoveryManager:
                         modified[start_key], modified[end_key] = _shrink_window(
                             modified[start_key], modified[end_key]
                         )
+                changes = [
+                    key
+                    for key in modified
+                    if key in arguments and modified.get(key) != arguments.get(key)
+                ]
                 return RecoveryDecision(
                     ACTION_RETRY,
                     f"{error_type}：缩小查询窗口后重试（第 {attempt} 次）",
                     modified,
+                    equivalent=not changes,
+                    semantic_changes=[f"window_shrunk:{key}" for key in changes],
                 )
             return RecoveryDecision(
                 ACTION_STOP,

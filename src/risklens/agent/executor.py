@@ -1,7 +1,13 @@
 """Agent Executor：按计划选择工具、执行、恢复、验证并生成报告。
 
-执行链路：
-    Planning -> Tool(s) -> Recovery(可选) -> Findings -> Verify Evidence -> Report
+Batch 1 的运行时约束
+--------------------
+- 请求入口创建**唯一** :class:`Deadline`，规划 / 工具 / SQL / 验证 / 输出共享预算；
+- 计划冻结为 :class:`TaskContract`，任何会自动改变业务语义的恢复（缩窗口、
+  换指标、去过滤、去维度）都被拒绝执行；
+- 任务终态由 :meth:`AgentState.finish` 单次写入，不可逆；
+- 证据校验状态、报告交付状态与执行状态分离；校验失败不得产出“已验证事实”；
+- Trace 故障只降级观测，不影响业务结果。
 """
 from __future__ import annotations
 
@@ -11,8 +17,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..config import DB_PATH, REPORTS_DIR
-from ..db import query_df
+from ..config import DB_PATH, PLANNER_TIMEOUT_SECONDS, REPORTS_DIR
+from ..db import QueryTimeout, deadline_scope, query_df
 from ..report.charts import (
     plot_contribution,
     plot_segment_comparison,
@@ -21,23 +27,29 @@ from ..report.charts import (
     plot_trend,
 )
 from ..report.markdown import render_risk_report
-from ..semantic.catalog import METRICS, find_metric
-from ..tools import (
-    ToolContext,
-    ToolResult,
-    default_registry,
-)
+from ..tools import ToolContext, ToolResult, default_registry
 from ..tracing import TraceRecorder
+from .contract import TaskContract
+from .deadline import Deadline, DeadlineExpired
 from .narrative import build_findings
 from .planner import Planner, PlannerUnavailable, RuleBasedPlanner
-from .prompts import TASK_LABELS, TASK_METRIC_QUERY, TASK_TREND
+from .prompts import TASK_LABELS, TASK_METRIC_QUERY
 from .recovery import ACTION_REPLAN, ACTION_RETRY, RecoveryManager
 from .retry_policy import RetryPolicy
 from .state import (
     FINDING_HYPOTHESIS,
+    REPORT_FAILED,
+    REPORT_GENERATED,
+    REPORT_SKIPPED,
+    VALIDATION_ERROR,
+    VALIDATION_REJECTED,
+    VALIDATION_UNVERIFIED,
+    VALIDATION_VERIFIED,
     AgentResult,
     AgentState,
+    AnalysisPlan,
     Finding,
+    TaskStatus,
     findings_to_dicts,
 )
 
@@ -54,6 +66,12 @@ TOOL_ORDER = (
     "execute_sql",
 )
 
+#: 核心工具失败会直接终止任务（查询不到核心指标，后续结论无意义）
+CORE_TOOLS = frozenset({"get_metric", "query_metric"})
+
+#: 语义变更错误的不可重试类型
+SEMANTICS_CHANGED = "semantics_changed"
+
 
 class AgentExecutor:
     def __init__(
@@ -65,6 +83,7 @@ class AgentExecutor:
         recorder: TraceRecorder | None = None,
         risk_gate=None,
         validator=None,
+        clock=None,
     ):
         self.db_path = Path(db_path)
         self.reports_dir = Path(reports_dir)
@@ -77,8 +96,11 @@ class AgentExecutor:
         # 4.5 风险感知执行：门控为 None 时行为与原实现完全一致
         self.risk_gate = risk_gate
         self.validator = validator
+        #: 测试可注入的单调时钟
+        self.clock = clock or time.monotonic
         self._data_start = ""
         self._data_end = ""
+        self._contract: TaskContract | None = None
 
     # ------------------------------------------------------------------
     # 主入口
@@ -90,29 +112,95 @@ class AgentExecutor:
         write_report: bool = True,
         planner_mode: str | None = None,
     ) -> AgentResult:
-        planner = Planner(mode=planner_mode) if planner_mode else self.planner
+        deadline = Deadline(self.policy.max_seconds, clock=self.clock)
         task_id = self.recorder.start_task(question, planner="auto")
-        data_start, data_end = self._data_range()
-        self._data_start, self._data_end = data_start, data_end
+        self._contract = None
+        state: AgentState | None = None
+        final_status: TaskStatus | None = None
+        final_reason = ""
+        data_start = data_end = ""
 
-        planning_started = time.perf_counter()
         try:
-            plan = planner.plan(question, data_start, data_end)
-        except (PlannerUnavailable, ValueError) as exc:
-            elapsed = (time.perf_counter() - planning_started) * 1000
-            self.recorder.step(
-                task_id,
-                "planning",
-                output_summary="规划失败",
-                status="failed",
-                latency_ms=elapsed,
-                error=str(exc),
-            )
-            self.recorder.finish_task(task_id, "failed", error=str(exc))
-            return self._failure_result(task_id, question, str(exc), "failed")
+            with deadline_scope(deadline):
+                deadline.check("request_init")
+                data_start, data_end = self._data_range()
+                self._data_start, self._data_end = data_start, data_end
 
-        planner_used = plan.planner
+                planner = Planner(mode=planner_mode) if planner_mode else self.planner
+                planning_started = time.perf_counter()
+                try:
+                    plan = planner.plan(
+                        question,
+                        data_start,
+                        data_end,
+                        timeout=deadline.child_timeout(PLANNER_TIMEOUT_SECONDS),
+                    )
+                except (PlannerUnavailable, ValueError) as exc:
+                    elapsed = (time.perf_counter() - planning_started) * 1000
+                    self.recorder.step(
+                        task_id,
+                        "planning",
+                        output_summary="规划失败",
+                        status="failed",
+                        latency_ms=elapsed,
+                        error=str(exc),
+                    )
+                    final_status, final_reason = TaskStatus.FAILED, str(exc)
+                    plan = None
+
+                if plan is not None:
+                    deadline.check("planning")
+                    state = self._start_state(
+                        task_id, question, plan, data_start, data_end, planning_started
+                    )
+                    context = ToolContext(
+                        db_path=self.db_path,
+                        data_start=data_start,
+                        data_end=data_end,
+                        evidence=state.evidence,
+                        task_id=task_id,
+                    )
+                    aborted = self._execute(state, context, deadline)
+                    # 结论生成（与是否中止无关；中止时只依据已成功的结果）
+                    build_findings(state)
+                    if not aborted:
+                        self._verify(state, context, deadline)
+                    # 报告也是交付物的一部分：预算耗尽时不得宣称 completed
+                    deadline.check("report")
+                    provisional = self._provisional_status(state)
+                    self._build_outputs(state, write_report, deadline, provisional)
+                    final_status = provisional
+        except DeadlineExpired as exc:
+            final_status, final_reason = TaskStatus.TIMED_OUT, str(exc)
+        except QueryTimeout as exc:
+            final_status, final_reason = TaskStatus.TIMED_OUT, str(exc)
+        except Exception as exc:  # noqa: BLE001 - 请求边界统一兜底
+            final_status = TaskStatus.FAILED
+            final_reason = f"{type(exc).__name__}: {exc}"
+        finally:
+            final_status = self._finalize(
+                state, final_status, final_reason, task_id
+            )
+
+        if state is None:
+            return self._failure_result(task_id, question, final_reason, final_status)
+
+        return self._build_result(
+            state, question, data_start, data_end
+        )
+
+    # ------------------------------------------------------------------
+    def _start_state(
+        self,
+        task_id: str,
+        question: str,
+        plan: AnalysisPlan,
+        data_start: str,
+        data_end: str,
+        planning_started: float,
+    ) -> AgentState:
         windows = plan.windows(data_start, data_end)
+        planner_used = plan.planner
         self.recorder.update_plan(task_id, plan.to_dict(), planner_used, plan.task_type)
         self.recorder.step(
             task_id,
@@ -125,8 +213,9 @@ class AgentExecutor:
             latency_ms=(time.perf_counter() - planning_started) * 1000,
             input={"question": question, "data_range": [data_start, data_end]},
         )
-
-        state = AgentState(
+        # 冻结原始业务语义：任何恢复都必须满足该契约
+        self._contract = TaskContract.from_plan(plan, windows)
+        return AgentState(
             task_id=task_id,
             question=question,
             plan=plan,
@@ -135,30 +224,31 @@ class AgentExecutor:
             planner=planner_used,
             windows=windows,
         )
-        context = ToolContext(
-            db_path=self.db_path,
-            data_start=data_start,
-            data_end=data_end,
-            evidence=state.evidence,
-            task_id=task_id,
-        )
 
+    # ------------------------------------------------------------------
+    # 工具编排
+    # ------------------------------------------------------------------
+    def _execute(self, state: AgentState, context: ToolContext, deadline: Deadline) -> bool:
+        """按固定顺序执行计划中的工具；返回是否已硬中止。"""
+        plan = state.plan
         selected = [name for name in TOOL_ORDER if name in plan.required_tools]
-        aborted = False
         for name in selected:
+            deadline.check(f"tool:{name}")
             ok, reason = self.policy.budget_ok(state.step_count, state.elapsed_seconds())
             if not ok:
                 self.recorder.step(
-                    task_id, "recovery", output_summary=reason, status="failed"
+                    state.task_id, "recovery", output_summary=reason, status="failed"
                 )
-                state.add_error(tool=name, error_type="budget_exceeded", message=reason, action="stop")
-                state.status = "partial"
+                state.add_error(
+                    tool=name, error_type="budget_exceeded", message=reason, action="stop"
+                )
+                state.degrade(reason)
                 break
 
             arguments = self._arguments_for(name, state)
-            result = self._run_tool(name, arguments, state, context)
+            result = self._run_tool(name, arguments, state, context, deadline)
             if result is None:
-                state.status = "partial"
+                state.degrade("工具执行预算耗尽")
                 break
             if result.success:
                 state.results[name] = result
@@ -180,95 +270,14 @@ class AgentExecutor:
                         kind=FINDING_HYPOTHESIS,
                     )
                 )
-                state.status = "failed"
-                aborted = True
-                break
-            if name in ("get_metric", "query_metric"):
-                state.status = "failed"
-                aborted = True
-                break
-            state.status = "partial"
+                state.finish(TaskStatus.FAILED, reason=result.error or "安全边界中止")
+                return True
+            if name in CORE_TOOLS:
+                state.finish(TaskStatus.FAILED, reason=result.error or f"{name} 失败")
+                return True
+            state.degrade(f"{name}: {result.error_type or 'failed'}")
+        return False
 
-        # ---------------- 结论生成 ----------------
-        build_findings(state)
-
-        # ---------------- 证据验证 ----------------
-        if not aborted:
-            self._verify(state, context)
-
-        # ---------------- 报告 ----------------
-        if state.status == "running":
-            state.status = "completed"
-        if state.validation:
-            if state.validation.get("status") == "failed":
-                state.status = "failed"
-            elif state.validation.get("status") == "partial" and state.status == "completed":
-                state.status = "partial"
-
-        try:
-            state.charts = self._render_charts(state)
-        except Exception as exc:  # noqa: BLE001 - 图表失败不影响报告
-            state.charts = {"_error": str(exc)}
-
-        if write_report:
-            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            self.reports_dir.mkdir(parents=True, exist_ok=True)
-            state.report_path = self.reports_dir / f"analysis_{stamp}_{plan.task_type}.md"
-
-        bundle = self._bundle(state)
-        try:
-            state.report_md = render_risk_report(bundle)
-        except Exception as exc:  # noqa: BLE001
-            state.report_md = f"# 风险分析报告：{question}\n\n报告渲染失败：{exc}"
-            state.add_error(tool="report", error_type="report_failed", message=str(exc), action="stop")
-            state.status = "partial"
-
-        if write_report and state.report_path:
-            state.report_path.write_text(state.report_md, encoding="utf-8")
-            (self.reports_dir / "latest_analysis.md").write_text(
-                state.report_md, encoding="utf-8"
-            )
-
-        task = self.recorder.get_task(task_id) or {}
-        trace = task.get("steps", [])
-        self.recorder.step(
-            task_id,
-            "report",
-            output_summary=f"报告 {len(state.report_md)} 字符；证据 {len(state.evidence.all())} 条",
-            latency_ms=0.0,
-        )
-        self.recorder.finish_task(
-            task_id,
-            state.status,
-            summary=state.report_md.splitlines()[0] if state.report_md else "",
-        )
-        task = self.recorder.get_task(task_id) or {}
-        trace = task.get("steps", trace)
-
-        return AgentResult(
-            task_id=task_id,
-            question=question,
-            status=state.status,
-            planner=state.planner,
-            plan=state.plan.to_dict(),
-            metric=state.metric.to_dict(),
-            window=state.windows,
-            findings=findings_to_dicts(state.findings),
-            recommendations=state.recommendations,
-            validation=state.validation,
-            report_md=state.report_md,
-            report_path=state.report_path,
-            trace=trace,
-            evidence=[item.to_dict() for item in state.evidence.all()],
-            tool_results={name: result.to_dict() for name, result in state.results.items()},
-            charts=state.charts,
-            data_start=data_start,
-            data_end=data_end,
-            risk_decisions=list(state.risk_decisions),
-        )
-
-    # ------------------------------------------------------------------
-    # 计划 -> 工具参数
     # ------------------------------------------------------------------
     def _arguments_for(self, tool_name: str, state: AgentState) -> dict:
         plan = state.plan
@@ -357,10 +366,12 @@ class AgentExecutor:
         arguments: dict,
         state: AgentState,
         context: ToolContext,
+        deadline: Deadline,
     ) -> ToolResult | None:
         attempt = 1
         current_arguments = dict(arguments)
         while True:
+            deadline.check(f"tool:{tool_name}")
             ok, reason = self.policy.budget_ok(state.step_count, state.elapsed_seconds())
             if not ok:
                 state.add_error(
@@ -372,16 +383,50 @@ class AgentExecutor:
                 return None
 
             # 4.5 决策点：故障注入 -> 风险门控 -> 低风险走常规路径，
-            # 高风险走强化校验。
-            # 注入必须在门控**之前**：注入模拟的是"这个任务本身有缺陷"，
-            # 执行前校验正是为了发现这类缺陷并修复它。若注入发生在校验之后，
-            # 校验看到的永远是干净参数，干预必然零收益。
+            # 高风险走强化校验。注入必须在门控之前，预检才有机会修复缺陷。
             if context.fault_hook is not None:
                 context.fault_hook(tool_name, current_arguments)
 
             current_arguments, decision_seq = self._apply_risk_control(
                 tool_name, current_arguments, state, context
             )
+
+            violations = self._contract_violations(tool_name, current_arguments)
+            if violations:
+                message = (
+                    "语义变更被拒绝：执行参数不再满足原始任务约束（"
+                    + "、".join(violations)
+                    + "）"
+                )
+                self.recorder.step(
+                    state.task_id,
+                    "tool",
+                    tool_name=tool_name,
+                    input={**current_arguments, "_decision_seq": decision_seq},
+                    output_summary=message,
+                    status="failed",
+                    latency_ms=0.0,
+                    error=message,
+                    attempt=attempt,
+                )
+                state.add_error(
+                    tool=tool_name,
+                    error_type=SEMANTICS_CHANGED,
+                    message=message,
+                    action="stop",
+                )
+                state.record_step(
+                    tool_name=tool_name,
+                    status="failed",
+                    error_type=SEMANTICS_CHANGED,
+                    attempt=attempt,
+                )
+                return ToolResult(
+                    tool_name=tool_name,
+                    success=False,
+                    error=message,
+                    error_type=SEMANTICS_CHANGED,
+                )
 
             tool = self.registry.get(tool_name)
             started = time.perf_counter()
@@ -414,6 +459,11 @@ class AgentExecutor:
                 row_count=self._row_count(result),
                 attempt=attempt,
             )
+            if not result.success and deadline.is_expired():
+                # SQL 被截止时间中断时，不允许把它降级成普通工具失败后重试
+                raise DeadlineExpired(
+                    f"tool:{tool_name}", deadline.elapsed(), deadline.budget_seconds
+                )
             if result.success:
                 return result
 
@@ -424,6 +474,7 @@ class AgentExecutor:
                 arguments=current_arguments,
                 message=result.error or "",
             )
+            refused = decision.action in (ACTION_RETRY, ACTION_REPLAN) and not decision.equivalent
             self.recorder.step(
                 state.task_id,
                 "recovery",
@@ -432,9 +483,15 @@ class AgentExecutor:
                     "error_type": result.error_type,
                     "attempt": attempt,
                     "action": decision.action,
+                    "equivalent": decision.equivalent,
+                    "semantic_changes": decision.semantic_changes,
                 },
-                output_summary=decision.reason,
-                status="retried" if decision.action != "stop" else "failed",
+                output_summary=(
+                    "恢复被拒绝（会改变业务语义）：" + "、".join(decision.semantic_changes)
+                    if refused
+                    else decision.reason
+                ),
+                status="retried" if decision.action != "stop" and not refused else "failed",
                 latency_ms=0.0,
                 error=result.error,
                 attempt=attempt,
@@ -446,8 +503,23 @@ class AgentExecutor:
                     "error_type": result.error_type,
                     "action": decision.action,
                     "reason": decision.reason,
+                    "equivalent": decision.equivalent,
+                    "semantic_changes": list(decision.semantic_changes),
                 }
             )
+
+            if refused:
+                message = (
+                    "恢复策略会改变原始任务语义，已拒绝执行："
+                    + "、".join(decision.semantic_changes)
+                )
+                state.add_error(
+                    tool=tool_name,
+                    error_type=SEMANTICS_CHANGED,
+                    message=message,
+                    action="stop",
+                )
+                return result
 
             if decision.action == ACTION_RETRY and self.policy.can_retry(attempt):
                 current_arguments = decision.modified_arguments or current_arguments
@@ -464,6 +536,11 @@ class AgentExecutor:
                 continue
 
             return result
+
+    def _contract_violations(self, tool_name: str, arguments: dict) -> list[str]:
+        if self._contract is None:
+            return []
+        return self._contract.violations(tool_name, arguments)
 
     # ------------------------------------------------------------------
     # 4.5 风险感知执行
@@ -606,36 +683,19 @@ class AgentExecutor:
         error_type: str,
         message: str,
     ) -> bool:
-        """有限重规划：只允许一次，且必须保持工具白名单。"""
+        """有限重规划：只允许一次，且不得改变原始任务语义。"""
         if state.replanned:
             return False
 
         if error_type == "metric_not_found":
-            metric = find_metric(state.question) or METRICS["overdue_rate"]
-            state.plan.metric_id = metric.metric_id
-            state.plan.filters = {
-                key: value
-                for key, value in state.plan.filters.items()
-                if key in metric.dimensions
-            }
-            state.plan.dimensions = [
-                dim
-                for dim in state.plan.dimensions
-                if dim == "customer_cohort" or dim in metric.dimensions
-            ]
-            state.replanned = True
-            return True
+            # 替换指标会改变用户问题，Batch 1 拒绝
+            self._record_replan_refusal(state, f"metric_changed:{state.plan.metric_id}")
+            return False
 
         if error_type == "unsupported_operation":
-            state.plan.required_tools = [
-                tool for tool in state.plan.required_tools if tool != failed_tool
-            ]
-            if failed_tool in ("attribute_risk_change", "detect_anomaly"):
-                state.plan.task_type = (
-                    TASK_TREND if state.metric.computation != "python" else TASK_METRIC_QUERY
-                )
-            state.replanned = True
-            return True
+            # 改变任务类型或丢弃工具都会改变分析语义，Batch 1 拒绝
+            self._record_replan_refusal(state, f"task_type_changed:{state.plan.task_type}")
+            return False
 
         if error_type in ("schema_mismatch", "sql_syntax", "query_error"):
             try:
@@ -644,13 +704,34 @@ class AgentExecutor:
                 )
             except Exception:  # noqa: BLE001
                 return False
+            if self._contract is not None:
+                problems = self._contract.compatible_plan(new_plan)
+                if problems:
+                    self._record_replan_refusal(state, "、".join(problems))
+                    return False
             state.plan = new_plan
             state.windows = new_plan.windows(state.data_start, state.data_end)
             state.planner = f"{state.planner}+replan"
             state.replanned = True
+            # 重规划后旧结果不再代表新计划，不得继续用于结论
+            state.results.clear()
             return True
 
         return False
+
+    def _record_replan_refusal(self, state: AgentState, reason: str) -> None:
+        state.add_error(
+            tool="replan",
+            error_type=SEMANTICS_CHANGED,
+            message=f"重规划会改变原始任务语义，已拒绝：{reason}",
+            action="stop",
+        )
+        self.recorder.step(
+            state.task_id,
+            "recovery",
+            output_summary=f"重规划被拒绝（语义变更）：{reason}",
+            status="failed",
+        )
 
     @staticmethod
     def _summarize_result(result: ToolResult) -> str:
@@ -676,7 +757,8 @@ class AgentExecutor:
     # ------------------------------------------------------------------
     # 验证
     # ------------------------------------------------------------------
-    def _verify(self, state: AgentState, context: ToolContext) -> None:
+    def _verify(self, state: AgentState, context: ToolContext, deadline: Deadline) -> None:
+        deadline.check("validation")
         plan_payload = state.plan.to_dict()
         plan_payload["window"] = state.windows
         arguments = {
@@ -685,36 +767,166 @@ class AgentExecutor:
         }
         tool = self.registry.get("verify_evidence")
         started = time.perf_counter()
-        result = tool.execute(arguments, context)
+        try:
+            result = tool.execute(arguments, context)
+        except Exception as exc:  # noqa: BLE001 - 验证器异常不得放行结论
+            elapsed = (time.perf_counter() - started) * 1000
+            state.validation_status = VALIDATION_ERROR
+            state.validation = {
+                "status": "failed",
+                "evidence_coverage": 0.0,
+                "unsupported_claims": 0,
+                "total_claims": 0,
+                "checks": [],
+                "issues": [f"验证器异常：{type(exc).__name__}: {exc}"],
+            }
+            state.add_error(
+                tool="verify_evidence",
+                error_type="verification_error",
+                message=str(exc),
+                action="stop",
+            )
+            self.recorder.step(
+                state.task_id,
+                "validation",
+                tool_name="verify_evidence",
+                output_summary="验证器异常，结论不可信",
+                status="failed",
+                latency_ms=elapsed,
+                error=str(exc),
+            )
+            return
+
         latency = (time.perf_counter() - started) * 1000
         state.step_count += 1
-        state.validation = result.data
+        data = result.data if isinstance(result.data, dict) else {}
+        state.validation = data or None
+        status = str(data.get("status") or "")
+        if not data or "evidence_coverage" not in data or "status" not in data:
+            state.validation_status = VALIDATION_ERROR
+            state.validation = {
+                "status": "failed",
+                "evidence_coverage": 0.0,
+                "unsupported_claims": 0,
+                "total_claims": 0,
+                "checks": [],
+                "issues": ["验证器返回了无效结构"],
+            }
+            state.add_error(
+                tool="verify_evidence",
+                error_type="verification_error",
+                message="验证器返回无效结构",
+                action="stop",
+            )
+        elif status == "verified":
+            state.validation_status = VALIDATION_VERIFIED
+        elif status == "failed":
+            state.validation_status = VALIDATION_REJECTED
+        else:
+            state.validation_status = VALIDATION_UNVERIFIED
+
         self.recorder.step(
             state.task_id,
             "validation",
             tool_name="verify_evidence",
             input={"findings": len(state.findings), "evidence": len(state.evidence.all())},
             output_summary=(
-                f"状态={result.data.get('status')}；"
-                f"覆盖率={result.data.get('evidence_coverage', 0):.1%}；"
-                f"未复算 claim={result.data.get('unsupported_claims')}"
+                f"状态={status or '-'}；校验判定={state.validation_status}；"
+                f"覆盖率={float(data.get('evidence_coverage') or 0.0):.1%}；"
+                f"未复算 claim={data.get('unsupported_claims')}"
             ),
-            status="success" if result.success else "failed",
+            status="success" if state.validation_status == VALIDATION_VERIFIED else "failed",
             latency_ms=latency,
-            error=result.error,
+            error=None if state.validation_status == VALIDATION_VERIFIED else "证据校验未通过",
         )
-        if result.success:
-            return
-        state.add_error(
-            tool="verify_evidence",
-            error_type=result.error_type or "validation_failed",
-            message=result.error or "",
-            action="stop",
-        )
+        if state.validation_status != VALIDATION_VERIFIED:
+            state.add_error(
+                tool="verify_evidence",
+                error_type="validation_failed",
+                message=f"证据校验状态：{state.validation_status}",
+                action="stop",
+            )
 
     # ------------------------------------------------------------------
-    # 图表与报告
+    # 输出
     # ------------------------------------------------------------------
+    def _provisional_status(self, state: AgentState) -> TaskStatus:
+        """由已发生的信号推导终态；不写入状态。"""
+        if state.status is not TaskStatus.RUNNING:
+            return state.status
+        if state.validation_status in (VALIDATION_ERROR, VALIDATION_REJECTED):
+            return TaskStatus.FAILED
+        if state.validation_status == VALIDATION_UNVERIFIED or state.degraded:
+            return TaskStatus.PARTIAL
+        if not state.validation_status:
+            # 未执行验证（例如硬中止）不应宣称完成
+            return TaskStatus.PARTIAL
+        return TaskStatus.COMPLETED
+
+    def _build_outputs(
+        self,
+        state: AgentState,
+        write_report: bool,
+        deadline: Deadline,
+        status: TaskStatus,
+    ) -> None:
+        """图表与报告；失败只影响报告状态，不改变任务终态。"""
+        state.report_status = REPORT_SKIPPED
+        if deadline.is_expired():
+            state.charts = {"_skipped": "deadline_expired"}
+            state.degrade("截止时间耗尽，跳过图表与报告渲染")
+            state.report_md = self._minimal_report(state, status, "截止时间耗尽，未生成完整报告")
+            return
+
+        try:
+            state.charts = self._render_charts(state)
+        except DeadlineExpired:
+            state.charts = {"_skipped": "deadline_expired"}
+        except Exception as exc:  # noqa: BLE001 - 图表失败不影响报告
+            state.charts = {"_error": str(exc)}
+
+        if write_report:
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            try:
+                self.reports_dir.mkdir(parents=True, exist_ok=True)
+                state.report_path = self.reports_dir / f"analysis_{stamp}_{state.plan.task_type}.md"
+            except Exception as exc:  # noqa: BLE001
+                state.add_error(
+                    tool="report", error_type="report_path_failed", message=str(exc), action="stop"
+                )
+
+        bundle = self._bundle(state, status)
+        try:
+            state.report_md = render_risk_report(bundle)
+        except Exception as exc:  # noqa: BLE001 - 报告渲染失败独立记录
+            state.report_md = self._minimal_report(state, status, f"报告渲染失败：{exc}")
+            state.report_status = REPORT_FAILED
+            state.add_error(
+                tool="report", error_type="report_render_failed", message=str(exc), action="stop"
+            )
+            return
+
+        if write_report and state.report_path:
+            try:
+                state.report_path.write_text(state.report_md, encoding="utf-8")
+                state.report_status = REPORT_GENERATED
+            except Exception as exc:  # noqa: BLE001
+                state.report_status = REPORT_FAILED
+                state.add_error(
+                    tool="report",
+                    error_type="report_write_failed",
+                    message=str(exc),
+                    action="stop",
+                )
+
+    @staticmethod
+    def _minimal_report(state: AgentState, status: TaskStatus, note: str) -> str:
+        return (
+            f"# 风险分析报告：{state.question}\n\n"
+            f"> 任务 {state.task_id} ｜ 状态：{status.value} ｜ {note}\n\n"
+            f"## 执行说明\n\n{note}\n"
+        )
+
     def _render_charts(self, state: AgentState) -> dict:
         self.charts_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -794,11 +1006,12 @@ class AgentExecutor:
 
         return charts
 
-    def _bundle(self, state: AgentState) -> dict:
+    def _bundle(self, state: AgentState, status: TaskStatus | None = None) -> dict:
+        current = status or state.status
         return {
             "task_id": state.task_id,
             "question": state.question,
-            "status": state.status,
+            "status": current.value,
             "planner": state.planner,
             "plan": state.plan.to_dict(),
             "metric": state.metric.to_dict(),
@@ -806,17 +1019,94 @@ class AgentExecutor:
             "findings": findings_to_dicts(state.findings),
             "recommendations": state.recommendations,
             "validation": state.validation,
+            "validation_status": state.validation_status,
+            "report_status": state.report_status,
             "results": {name: result.data for name, result in state.results.items()},
             "evidence": [item.to_dict() for item in state.evidence.all()],
-            "trace": self.recorder.get_task(state.task_id).get("steps", [])
-            if self.recorder.get_task(state.task_id)
-            else [],
+            "trace": (self.recorder.get_task(state.task_id) or {}).get("steps", []),
             "charts": state.charts,
             "errors": state.errors,
             "retries": state.retries,
             "report_path": str(state.report_path) if state.report_path else None,
             "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
+
+    # ------------------------------------------------------------------
+    # 收尾
+    # ------------------------------------------------------------------
+    def _finalize(
+        self,
+        state: AgentState | None,
+        status: TaskStatus | None,
+        reason: str,
+        task_id: str,
+    ) -> TaskStatus:
+        if state is not None:
+            if state.report_status == "":
+                state.report_status = REPORT_SKIPPED
+            if status is None:
+                status = self._provisional_status(state)
+            if state.status is TaskStatus.RUNNING:
+                state.finish(status, reason=reason)
+            final = state.status
+            if reason and not state.finish_reason:
+                state.finish_reason = reason
+            if final is TaskStatus.TIMED_OUT:
+                state.error = state.error or reason or "任务截止时间耗尽"
+            self.recorder.step(
+                task_id,
+                "report",
+                output_summary=(
+                    f"报告 {len(state.report_md)} 字符；证据 {len(state.evidence.all())} 条；"
+                    f"报告状态={state.report_status or REPORT_SKIPPED}"
+                ),
+                latency_ms=0.0,
+            )
+            summary = state.report_md.splitlines()[0] if state.report_md else ""
+            self.recorder.finish_task(
+                task_id, final.value, summary=summary, error=state.error
+            )
+            return final
+
+        final = status or TaskStatus.FAILED
+        self.recorder.finish_task(task_id, final.value, error=reason or final.value)
+        return final
+
+    def _build_result(
+        self,
+        state: AgentState,
+        question: str,
+        data_start: str,
+        data_end: str,
+    ) -> AgentResult:
+        task = self.recorder.get_task(state.task_id) or {}
+        trace = task.get("steps", [])
+        return AgentResult(
+            task_id=state.task_id,
+            question=question,
+            status=state.status.value,
+            planner=state.planner,
+            plan=state.plan.to_dict(),
+            metric=state.metric.to_dict(),
+            window=state.windows,
+            findings=findings_to_dicts(state.findings),
+            recommendations=state.recommendations,
+            validation=state.validation,
+            report_md=state.report_md,
+            report_path=state.report_path,
+            trace=trace,
+            evidence=[item.to_dict() for item in state.evidence.all()],
+            tool_results={name: result.to_dict() for name, result in state.results.items()},
+            charts=state.charts,
+            data_start=data_start,
+            data_end=data_end,
+            risk_decisions=list(state.risk_decisions),
+            validation_status=state.validation_status,
+            report_status=state.report_status,
+            finish_reason=state.finish_reason,
+            error=state.error,
+            errors=list(state.errors),
+        )
 
     # ------------------------------------------------------------------
     # 辅助
@@ -832,11 +1122,17 @@ class AgentExecutor:
             )
         return str(df.iloc[0]["min_month"]), str(df.iloc[0]["max_month"])
 
-    def _failure_result(self, task_id: str, question: str, error: str, status: str) -> AgentResult:
+    def _failure_result(
+        self,
+        task_id: str,
+        question: str,
+        error: str,
+        status: TaskStatus,
+    ) -> AgentResult:
         return AgentResult(
             task_id=task_id,
             question=question,
-            status=status,
+            status=status.value,
             planner="none",
             plan={},
             metric={},
@@ -850,4 +1146,7 @@ class AgentExecutor:
             evidence=[],
             tool_results={},
             error=error,
+            validation_status="",
+            report_status=REPORT_SKIPPED,
+            finish_reason=error,
         )

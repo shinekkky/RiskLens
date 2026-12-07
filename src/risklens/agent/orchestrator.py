@@ -27,13 +27,16 @@ class RiskLensAgent:
         planner_mode: str = "auto",
         recorder: TraceRecorder | None = None,
         risk_model: Path | str | None = None,
-        risk_threshold: float = 0.5,
+        risk_threshold: float | None = None,
     ):
         """构造智能体。
 
-        ``risk_model`` 指向训练好的失败预测模型包（``failure-study train`` 产出）。
+        ``risk_model`` 指向训练好的失败预测**安全制品**（``failure-study train`` 产出）。
         提供后，高风险任务会自动进入强化校验路径（4.5 动态干预）；
         不提供则行为与原来完全一致。
+
+        显式提供的模型文件若非法（旧 pickle、版本不符、结构损坏、超大），
+        加载直接失败并抛出 ``ModelArtifactError``，不会静默禁用门控。
         """
         risk_gate = None
         validator = None

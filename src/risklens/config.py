@@ -40,6 +40,11 @@ DEFAULT_TOP_N = 20
 MAX_STEPS = 24
 MAX_RETRIES_PER_TOOL = 2
 MAX_TASK_SECONDS = 90.0
+# 单阶段预算：均取配置值与请求剩余时间的最小值
+PLANNER_TIMEOUT_SECONDS = float(os.environ.get("RISKLENS_PLANNER_TIMEOUT", "30"))
+SQL_TIMEOUT_SECONDS = float(os.environ.get("RISKLENS_SQL_TIMEOUT", "30"))
+# 安全模型制品：只接受版本化 JSON，超过上限直接拒绝
+MODEL_ARTIFACT_MAX_BYTES = 8 * 1024 * 1024
 
 # LLM Planner（可选）。未配置 API Key 时自动使用规则 Planner。
 LLM_MODEL = os.environ.get("RISKLENS_LLM_MODEL", "claude-opus-5-5")

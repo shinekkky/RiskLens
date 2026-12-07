@@ -33,7 +33,6 @@
 """
 from __future__ import annotations
 
-import json
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -177,28 +176,24 @@ class ModelRiskGate:
     def from_file(
         cls,
         path: Path | str,
-        threshold: float = 0.5,
+        threshold: float | None = None,
     ) -> ModelRiskGate:
-        """从磁盘加载训练好的模型包。
+        """加载**安全模型制品**（版本化 JSON，纯数据）。
 
-        模型包是一个 JSON，内含编码器参数、阈值与以 base64 编码的模型对象。
+        旧版内嵌 pickle 的模型包会被明确拒绝；没有任何兼容回退路径。
+        加载失败抛出 :class:`~risklens.failure.safe_model.ModelArtifactError`。
         """
-        from .modeling import FeatureEncoder
+        from .safe_model import load_artifact
 
-        path = Path(path)
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        model = _decode_model(payload["model_b64"])
-        encoder = FeatureEncoder(
-            payload.get("numeric") or [],
-            payload.get("categorical") or [],
-            payload.get("categories") or {},
-        )
+        artifact = load_artifact(path)
         gate = cls(
-            model,
-            threshold=float(payload.get("threshold", threshold)),
-            encoder=encoder,
+            artifact.model,
+            threshold=artifact.threshold if threshold is None else float(threshold),
+            encoder=artifact.encoder,
         )
-        gate.feature_order = list(payload.get("feature_order") or [])
+        gate.feature_order = list(artifact.feature_order)
+        gate.model_type = artifact.model_type
+        gate.artifact_metadata = dict(artifact.metadata)
         return gate
 
     def decide(self, features: dict) -> RiskDecision:
@@ -228,13 +223,6 @@ class ModelRiskGate:
             reason=f"模型失败概率 {score:.3f} {'≥' if action == ACTION_ENHANCED else '<'} 阈值 {self.threshold}",
             source=self.source,
         )
-
-
-def _decode_model(blob: str) -> Any:
-    import base64
-    import pickle
-
-    return pickle.loads(base64.b64decode(blob))
 
 
 # ---------------------------------------------------------------------------

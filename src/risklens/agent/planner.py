@@ -165,7 +165,15 @@ class RuleBasedPlanner:
     def __init__(self):
         self.validator = PlanValidator()
 
-    def plan(self, question: str, data_start: str, data_end: str) -> AnalysisPlan:
+    def plan(
+        self,
+        question: str,
+        data_start: str,
+        data_end: str,
+        *,
+        timeout: float | None = None,
+    ) -> AnalysisPlan:
+        # 规则规划是纯本地计算；``timeout`` 仅为与 LLM Planner 保持统一协议
         spec = parse_question(question, data_end)
         metric = METRICS[spec.metric_key]
 
@@ -251,17 +259,33 @@ class LLMPlanner:
             return True
         return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
 
-    def plan(self, question: str, data_start: str, data_end: str) -> AnalysisPlan:
+    def plan(
+        self,
+        question: str,
+        data_start: str,
+        data_end: str,
+        *,
+        timeout: float | None = None,
+    ) -> AnalysisPlan:
         if not self.available():
             raise PlannerUnavailable(
                 "LLM Planner 不可用：未安装 anthropic SDK，或未配置 ANTHROPIC_API_KEY；"
                 "可设置 RISKLENS_LLM_ENABLED=auto 使用规则 Planner。"
             )
+        if timeout is not None and timeout <= 0:
+            raise PlannerUnavailable("请求截止时间已耗尽，未发起规划请求")
         try:
             import anthropic
         except ImportError as exc:  # pragma: no cover - 可选依赖
             raise PlannerUnavailable("未安装 anthropic SDK") from exc
 
+        # 计划调用只使用「单次配置」与「请求剩余时间」的较小值；
+        # 关闭 SDK 自动重试，重试预算统一由 Runtime 控制。
+        call_timeout = (
+            min(LLM_TIMEOUT_SECONDS, float(timeout))
+            if timeout is not None
+            else LLM_TIMEOUT_SECONDS
+        )
         client = anthropic.Anthropic()
         kwargs = {
             "model": self.model,
@@ -284,7 +308,7 @@ class LLMPlanner:
         }
         try:
             response = client.with_options(
-                timeout=LLM_TIMEOUT_SECONDS, max_retries=1
+                timeout=call_timeout, max_retries=0
             ).messages.create(**kwargs)
         except Exception as exc:  # noqa: BLE001
             self.last_error = f"{type(exc).__name__}: {exc}"
@@ -320,11 +344,18 @@ class Planner:
         self.last_planner = "rules"
         self.last_fallback_reason: Optional[str] = None
 
-    def plan(self, question: str, data_start: str, data_end: str) -> AnalysisPlan:
+    def plan(
+        self,
+        question: str,
+        data_start: str,
+        data_end: str,
+        *,
+        timeout: float | None = None,
+    ) -> AnalysisPlan:
         if self.mode in ("auto", "on", "llm"):
             if self.llm.available():
                 try:
-                    plan = self.llm.plan(question, data_start, data_end)
+                    plan = self.llm.plan(question, data_start, data_end, timeout=timeout)
                     self.last_planner = "llm"
                     self.last_fallback_reason = None
                     return plan

@@ -18,9 +18,7 @@
 """
 from __future__ import annotations
 
-import base64
 import json
-import pickle
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -440,21 +438,47 @@ def save_model(
     *,
     threshold: float = 0.5,
     target: str = TARGET_STEP,
+    sample_matrix: Any = None,
 ) -> Path:
-    """保存模型包（编码器 + 阈值 + 模型对象）。"""
+    """保存**安全模型制品**：版本化 JSON + 纯数据参数，不含任何序列化对象。
+
+    只支持 ``logistic_regression``（标准化 + 逻辑回归）与 ``tree_ensemble``
+    （LightGBM 二分类）。其他模型类型在导出时明确拒绝，不保留 pickle 回退。
+
+    ``sample_matrix`` 提供时执行等价性自检：安全推理与原始模型在同一批样本上的
+    预测偏差必须 ≤ 1e-6，否则拒绝导出，避免线上静默给出错误概率。
+    """
+    from .safe_model import (
+        EXPORT_TOLERANCE,
+        SafeProbabilityModel,
+        export_artifact,
+    )
+
+    artifact = export_artifact(model, encoder)
+    artifact["threshold"] = float(threshold)
+    artifact["metadata"]["target"] = target
+    artifact["metadata"]["created_at"] = pd.Timestamp.now().isoformat()
+
+    if sample_matrix is not None:
+        safe = SafeProbabilityModel(
+            artifact["model_type"],
+            artifact["model_parameters"],
+            len(artifact["feature_order"]),
+        )
+        expected = np.asarray(model.predict_proba(sample_matrix), dtype=float)[:, 1]
+        actual = np.asarray(safe.predict_proba(sample_matrix), dtype=float)[:, 1]
+        if expected.shape != actual.shape:
+            raise ValueError("导出自检失败：预测形状不一致")
+        deviation = float(np.max(np.abs(expected - actual))) if expected.size else 0.0
+        if not np.isfinite(deviation) or deviation > EXPORT_TOLERANCE:
+            raise ValueError(
+                f"导出自检失败：安全推理与原始模型偏差 {deviation:.6g} 超过 {EXPORT_TOLERANCE}"
+            )
+        artifact["metadata"]["export_deviation"] = round(deviation, 12)
+
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "target": target,
-        "feature_order": encoder.feature_order,
-        "numeric": encoder.numeric,
-        "categorical": encoder.categorical,
-        "categories": encoder.categories,
-        "threshold": float(threshold),
-        "model_b64": base64.b64encode(pickle.dumps(model)).decode("ascii"),
-        "created_at": pd.Timestamp.now().isoformat(),
-    }
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(artifact, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
 

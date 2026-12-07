@@ -39,9 +39,11 @@ def classify_exception(exc: BaseException) -> str:
     if isinstance(exc, ToolError):
         return exc.error_type
     # 延迟导入，避免工具层依赖 agent 层
-    from ..db import DatabaseError
+    from ..db import DatabaseError, QueryTimeout
     from ..nl2sql.validator import SQLValidationError
 
+    if isinstance(exc, QueryTimeout):
+        return "timeout"
     if isinstance(exc, SQLValidationError):
         return "permission_denied"
     if isinstance(exc, TimeoutError):

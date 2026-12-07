@@ -36,6 +36,7 @@ from risklens.failure.modeling import (
     feature_importance,
     leakage_report,
     load_dataset,
+    prepare_matrix,
     save_model,
     train_final_model,
 )
@@ -128,12 +129,15 @@ def cmd_train(args: argparse.Namespace) -> int:
     # --- 训练最终模型（供 4.5 门控使用） ---
     target = args.target
     model, encoder = train_final_model(df, target=target, model_name=args.model)
+    # 导出时用真实样本自检：安全推理必须与原始模型一致，否则拒绝落盘
+    sample_matrix = prepare_matrix(df, target)[0].head(200)
     save_model(
         model,
         encoder,
         args.model_out,
         threshold=args.threshold,
         target=target,
+        sample_matrix=sample_matrix,
     )
     feature_order = encoder.feature_order
     importances = feature_importance(model, feature_order)

@@ -394,6 +394,20 @@ def render_risk_report(bundle: dict[str, Any]) -> str:
 
     status = STATUS_LABELS.get(bundle.get("status", ""), bundle.get("status", "-"))
     generated_at = bundle.get("generated_at", "")
+    # 只有通过证据校验，数字才能进入「已验证」区；否则明确标注为未经验证
+    validation_status = str(
+        bundle.get("validation_status")
+        or (validation or {}).get("status", "")
+        or ""
+    )
+    verified = validation_status == "verified"
+    facts_title = "已验证的数据事实" if verified else "未经验证的数据事实"
+    facts_warning = ""
+    if not verified and facts:
+        facts_warning = (
+            f"> **证据校验未通过（{validation_status or '未执行'}）**："
+            "以下数字仅作诊断参考，不得作为已验证结论。\n\n"
+        )
 
     # ---------------- 趋势与异常 ----------------
     trend = results.get("analyze_trend")
@@ -464,7 +478,7 @@ def render_risk_report(bundle: dict[str, Any]) -> str:
     # ---------------- 组装 ----------------
     numerals = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三", "十四", "十五"]
     sections: list[tuple[str, str]] = [
-        ("已验证的数据事实", _findings_block(facts, "_暂无可验证的数据事实_")),
+        (facts_title, facts_warning + _findings_block(facts, "_暂无可验证的数据事实_")),
         ("基于数据的可能原因", _findings_block(causes, "_本次分析没有形成可支持的归因结论_")),
         ("需要进一步核实的业务假设", _findings_block(hypotheses, "_无_")),
         ("建议采取的动作", _findings_block(actions, "_无_")),

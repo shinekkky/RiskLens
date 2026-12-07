@@ -129,8 +129,19 @@ def _train(args) -> int:
             name: [float(v) for v in prob] for name, prob in extras["oof"].items()
         }
 
+    from .modeling import prepare_matrix
+
     model, encoder = train_final_model(df, target=args.target, model_name=args.model)
-    save_model(model, encoder, args.model_out, threshold=args.threshold, target=args.target)
+    # 导出时用真实样本自检：安全推理必须与原始模型一致，否则拒绝落盘
+    sample_matrix = prepare_matrix(df, args.target)[0].head(200)
+    save_model(
+        model,
+        encoder,
+        args.model_out,
+        threshold=args.threshold,
+        target=args.target,
+        sample_matrix=sample_matrix,
+    )
     importances = feature_importance(model, encoder.feature_order)
     report["final_model"] = {
         "target": args.target,

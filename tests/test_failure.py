@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import base64
+import json
 import sys
 import tempfile
 import unittest
@@ -49,6 +51,7 @@ from risklens.failure.modeling import (
     prepare_matrix,
 )
 from risklens.failure.preview import planned_sql_plan, sql_structure
+from risklens.tracing import TraceRecorder
 
 
 class TestSchemaComplexity(unittest.TestCase):
@@ -498,30 +501,220 @@ class TestRiskGates(unittest.TestCase):
         self.assertEqual(decision.source, "fallback")
 
 
-class _DummyModel:
-    """可 pickle 的假模型：固定输出 0.7 的失败概率。"""
+class _UnsupportedModel:
+    """带 predict_proba 但不在安全白名单内的模型：导出必须被拒绝。"""
 
     def predict_proba(self, matrix):
-
         return np.array([[0.3, 0.7]])
 
 
-class TestModelPackage(unittest.TestCase):
-    """模型包必须能被门控正确加载，且训练/推理列一致。"""
+def _linear_fixture(feature_count: int = 2, columns: list[str] | None = None):
+    """训练一个可导出的线性模型（StandardScaler + LogisticRegression）。"""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
 
-    def test_roundtrip(self) -> None:
-        from risklens.failure.modeling import FeatureEncoder, save_model
+    rng = np.random.RandomState(7)
+    X = rng.normal(size=(60, feature_count))
+    y = (X[:, 0] + 0.5 * X[:, 1] > 0).astype(int)
+    model = Pipeline(
+        [
+            ("scale", StandardScaler()),
+            ("clf", LogisticRegression(max_iter=1000, random_state=0)),
+        ]
+    )
+    model.fit(pd.DataFrame(X, columns=columns) if columns else X, y)
+    return model, X
 
-        encoder = FeatureEncoder(["sql_length"], ["tool_name"], {"tool_name": ["query_metric"]})
+
+class TestSafeModelArtifact(unittest.TestCase):
+    """Batch 1A：安全制品加载与拒绝行为。"""
+
+    def setUp(self) -> None:
+        from risklens.failure.modeling import FeatureEncoder
+
+        self.encoder = FeatureEncoder(
+            ["sql_length", "n_dimensions"],
+            ["tool_name"],
+            {"tool_name": ["query_metric", "analyze_trend"]},
+        )
+
+    def _save(self, directory: str) -> Path:
+        from risklens.failure.modeling import save_model
+
+        # 特征数与编码器展开后的列数一致（含 one-hot 类别列）
+        model, X = _linear_fixture(
+            len(self.encoder.feature_order), self.encoder.feature_order
+        )
+        frame = pd.DataFrame(X, columns=self.encoder.feature_order)
+        return save_model(
+            model,
+            self.encoder,
+            Path(directory) / "model.json",
+            threshold=0.5,
+            sample_matrix=frame,
+        )
+
+    def test_safe_roundtrip_preserves_predictions(self) -> None:
+        from risklens.failure.safe_model import load_artifact
+
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "model.json"
-            save_model(_DummyModel(), encoder, path, threshold=0.5)
+            path = self._save(tmp)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["format_version"], 1)
+            self.assertEqual(payload["model_type"], "logistic_regression")
+            self.assertNotIn("model_b64", payload)
+
+            artifact = load_artifact(path)
+            features = {
+                "sql_length": 1.0,
+                "n_dimensions": -0.5,
+                "tool_name": "analyze_trend",
+            }
+            frame = artifact.encoder.transform_frame(features)
+            score = float(artifact.model.predict_proba(frame)[0][1])
+            self.assertTrue(0.0 <= score <= 1.0)
+
             gate = ModelRiskGate.from_file(path, threshold=0.5)
             self.assertEqual(gate.threshold, 0.5)
-            self.assertEqual(gate.encoder.feature_order, encoder.feature_order)
-            decision = gate.decide({"sql_length": 100.0, "tool_name": "query_metric"})
-            self.assertEqual(decision.action, ACTION_ENHANCED)
-            self.assertAlmostEqual(decision.risk_score, 0.7, places=6)
+            self.assertEqual(gate.feature_order, self.encoder.feature_order)
+            decision = gate.decide(features)
+            self.assertEqual(decision.source, "model")
+            self.assertAlmostEqual(decision.risk_score, score, places=9)
+
+    def test_lightgbm_export_if_available(self) -> None:
+        try:
+            import lightgbm  # noqa: F401
+        except ImportError:
+            self.skipTest("lightgbm 未安装")
+        from lightgbm import LGBMClassifier
+
+        from risklens.failure.modeling import save_model
+        from risklens.failure.safe_model import load_artifact
+
+        rng = np.random.RandomState(3)
+        X = rng.normal(size=(80, 2))
+        y = (X[:, 0] > 0).astype(int)
+        model = LGBMClassifier(n_estimators=8, max_depth=3, verbose=-1, random_state=0)
+        model.fit(pd.DataFrame(X, columns=["a", "b"]), y)
+        from risklens.failure.modeling import FeatureEncoder
+
+        encoder = FeatureEncoder(["a", "b"], [], {})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = save_model(
+                model,
+                encoder,
+                Path(tmp) / "tree.json",
+                sample_matrix=pd.DataFrame(X, columns=["a", "b"]),
+            )
+            artifact = load_artifact(path)
+            self.assertEqual(artifact.model_type, "tree_ensemble")
+            prob = artifact.model.predict_proba(pd.DataFrame(X[:5], columns=["a", "b"]))[:, 1]
+            expected = model.predict_proba(pd.DataFrame(X[:5], columns=["a", "b"]))[:, 1]
+            self.assertLess(float(np.max(np.abs(prob - expected))), 1e-9)
+
+    def test_unsupported_model_type_rejected_on_export(self) -> None:
+        from risklens.failure.modeling import save_model
+        from risklens.failure.safe_model import UnsupportedModelTypeError
+
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(UnsupportedModelTypeError):
+            save_model(_UnsupportedModel(), self.encoder, Path(tmp) / "m.json")
+
+    def test_legacy_pickle_payload_rejected(self) -> None:
+        import pickle
+
+        from risklens.failure.safe_model import ModelArtifactError, load_artifact
+
+        legacy = {
+            "threshold": 0.5,
+            "feature_order": ["sql_length"],
+            "numeric": ["sql_length"],
+            "categorical": [],
+            "categories": {},
+            "model_b64": base64.b64encode(pickle.dumps({"x": 1})).decode("ascii"),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.json"
+            path.write_text(json.dumps(legacy), encoding="utf-8")
+            with self.assertRaises(ModelArtifactError) as ctx:
+                load_artifact(path)
+            self.assertIn(ctx.exception.code, {"unsupported_model_artifact_version", "legacy_model_artifact_rejected"})
+
+    def test_old_format_version_rejected(self) -> None:
+        from risklens.failure.safe_model import ModelArtifactFormatError, load_artifact
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._save(tmp)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["format_version"] = 99
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(ModelArtifactFormatError) as ctx:
+                load_artifact(path)
+            self.assertEqual(ctx.exception.code, "unsupported_model_artifact_version")
+
+    def test_corrupt_file_rejected(self) -> None:
+        from risklens.failure.safe_model import ModelArtifactError, load_artifact
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "broken.json"
+            path.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(ModelArtifactError):
+                load_artifact(path)
+
+    def test_oversized_file_rejected(self) -> None:
+        from risklens.failure import safe_model
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._save(tmp)
+            original = safe_model.MAX_ARTIFACT_BYTES
+            safe_model.MAX_ARTIFACT_BYTES = 32
+            try:
+                with self.assertRaises(safe_model.ModelArtifactFormatError) as ctx:
+                    safe_model.load_artifact(path)
+                self.assertEqual(ctx.exception.code, "model_artifact_too_large")
+            finally:
+                safe_model.MAX_ARTIFACT_BYTES = original
+
+    def test_non_finite_parameters_rejected(self) -> None:
+        from risklens.failure.safe_model import ModelArtifactFormatError, load_artifact
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._save(tmp)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["model_parameters"]["coef"][0] = float("nan")
+            # json 默认会写出 NaN 字面量；加载端必须按非有限数值拒绝
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(ModelArtifactFormatError):
+                load_artifact(path)
+
+    def test_feature_order_mismatch_rejected(self) -> None:
+        from risklens.failure.safe_model import ModelArtifactFormatError, load_artifact
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._save(tmp)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["feature_order"] = list(reversed(payload["feature_order"]))
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(ModelArtifactFormatError):
+                load_artifact(path)
+
+    def test_unsupported_model_type_in_file_rejected(self) -> None:
+        from risklens.failure.safe_model import UnsupportedModelTypeError, load_artifact
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._save(tmp)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["model_type"] = "neural_net"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(UnsupportedModelTypeError):
+                load_artifact(path)
+
+    def test_missing_model_means_gate_disabled(self) -> None:
+        from risklens.agent import RiskLensAgent
+
+        agent = RiskLensAgent(planner_mode="rules", recorder=TraceRecorder(enabled=False))
+        self.assertIsNone(agent.executor.risk_gate)
+        self.assertIsNone(agent.executor.validator)
 
     def test_encoder_order_matches_training(self) -> None:
         from risklens.failure.modeling import build_encoder

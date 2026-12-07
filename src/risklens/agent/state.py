@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,44 @@ from ..analysis.validation import ValidationResult  # noqa: F401  (类型文档�
 from ..semantic.catalog import get_metric
 from ..tools.schemas import EvidenceStore, ToolResult
 from ..utils import month_range, shift_month
+
+
+class TaskStatus(str, Enum):
+    """任务终态。
+
+    ``running`` 是唯一非终态；进入任一终态后不可逆（见 :meth:`AgentState.finish`）。
+    继承 ``str`` 以兼容既有字符串比较（``status == "completed"``）。
+    """
+
+    RUNNING = "running"
+    COMPLETED = "completed"
+    PARTIAL = "partial"
+    FAILED = "failed"
+    TIMED_OUT = "timed_out"
+    CANCELLED = "cancelled"
+
+
+TERMINAL_STATUSES: frozenset[TaskStatus] = frozenset(
+    {
+        TaskStatus.COMPLETED,
+        TaskStatus.PARTIAL,
+        TaskStatus.FAILED,
+        TaskStatus.TIMED_OUT,
+        TaskStatus.CANCELLED,
+    }
+)
+
+
+#: 证据校验状态（与任务执行状态分开）
+VALIDATION_VERIFIED = "verified"
+VALIDATION_UNVERIFIED = "unverified"
+VALIDATION_REJECTED = "rejected"
+VALIDATION_ERROR = "verification_error"
+
+#: 报告交付状态
+REPORT_GENERATED = "generated"
+REPORT_SKIPPED = "skipped"
+REPORT_FAILED = "failed"
 
 FINDING_FACT = "verified_fact"
 FINDING_CAUSE = "possible_cause"
@@ -119,9 +158,20 @@ class AgentState:
     charts: dict = field(default_factory=dict)
     report_md: str = ""
     report_path: Path | None = None
-    status: str = "running"
+    status: TaskStatus = TaskStatus.RUNNING
     started_at: float = field(default_factory=time.perf_counter)
     step_count: int = 0
+    #: 证据校验状态；与任务执行状态分离，任务失败不会因此被“升级”
+    validation_status: str = ""
+    #: 报告交付状态；报告失败不改变任务终态
+    report_status: str = ""
+    #: 非致命降级（辅助工具失败、软预算等）；最终可判为 partial
+    degraded: bool = False
+    degraded_reasons: list[str] = field(default_factory=list)
+    #: 进入终态的原因（异常摘要或降级说明）
+    finish_reason: str = ""
+    #: 任务级错误摘要（不改写状态）
+    error: str | None = None
 
     @property
     def metric(self):
@@ -140,6 +190,33 @@ class AgentState:
 
     def result(self, tool_name: str) -> ToolResult | None:
         return self.results.get(tool_name)
+
+    def degrade(self, reason: str) -> None:
+        """记录非致命降级，最终状态由收尾逻辑判定为 ``partial``。"""
+        self.degraded = True
+        if reason:
+            self.degraded_reasons.append(str(reason))
+
+    def finish(self, status: TaskStatus | str, *, reason: str = "") -> bool:
+        """进入终态。终态不可逆：重复或冲突写入被拒绝并返回 ``False``。
+
+        调用方不允许通过再次赋值覆盖终态；这里返回布尔值，由调用方记录诊断。
+        """
+        target = TaskStatus(status)
+        if target is TaskStatus.RUNNING:
+            raise ValueError("不能 finish 到 running")
+        if self.status is not TaskStatus.RUNNING:
+            return False
+        self.status = target
+        if reason:
+            self.finish_reason = str(reason)
+        if target in (TaskStatus.FAILED, TaskStatus.TIMED_OUT, TaskStatus.CANCELLED):
+            self.error = self.error or self.finish_reason or target.value
+        return True
+
+    @property
+    def is_terminal(self) -> bool:
+        return self.status in TERMINAL_STATUSES
 
     def record_step(
         self,
@@ -189,8 +266,21 @@ class AgentResult:
     data_end: str = ""
     #: 风险决策快照（决策时点特征 + 判定）
     risk_decisions: list[dict] = field(default_factory=list)
+    #: 证据校验 / 报告交付状态（与执行状态分离）
+    validation_status: str = ""
+    report_status: str = ""
+    finish_reason: str = ""
+    #: 结构化错误记录（工具 / 恢复 / 验证），保持与 Trace 摘要一致的诊断信息
+    errors: list[dict] = field(default_factory=list)
+
+    @property
+    def verified(self) -> bool:
+        return self.validation_status == VALIDATION_VERIFIED
 
     def facts(self) -> list[dict]:
+        """只有通过证据校验的数字才返回为“已验证事实”。"""
+        if self.validation_status and not self.verified:
+            return []
         return [f for f in self.findings if f["kind"] == FINDING_FACT]
 
     def possible_causes(self) -> list[dict]:
