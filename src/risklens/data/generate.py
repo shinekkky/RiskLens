@@ -168,7 +168,10 @@ def _snapshot_table(loans: pd.DataFrame, months: list[str], rng: np.random.Gener
     pair_mob = []
     for row in loans.itertuples(index=False):
         start_idx = month_index[row.loan_month]
-        n_snap = min(row.term_months, last_idx - start_idx + 1)
+        # MOB0：放款所在月份的初始快照
+        # MOB1~MOBn：放款后第 1~n 个自然月的后续快照
+        # 对于 12 个月贷款，需要生成 MOB0~MOB12
+        n_snap = min(row.term_months + 1, last_idx - start_idx + 1)
         if n_snap <= 0:
             continue
         pair_loan.extend([row.loan_id] * n_snap)
@@ -190,31 +193,96 @@ def _snapshot_table(loans: pd.DataFrame, months: list[str], rng: np.random.Gener
     ).clip(lower=0).round(2)
     active["pd"] = _risk_probability(active, active["snapshot_month"], active["mob"])
 
-    # 3) 违约抽样与逾期天数
-    active["delinquent"] = rng.random(len(active)) < active["pd"]
-    days = rng.choice([15, 45, 75, 105], size=len(active), p=[0.60, 0.20, 0.12, 0.08])
-    active["overdue_days"] = np.where(active["delinquent"], days, 0)
+    # 3) 逐笔贷款生成连续的风险状态
+    #    状态编码：0=M0, 1=M1, 2=M2, 3=M3, 4=M3+
+    #    - 首个快照固定为 M0，放款当月不直接逾期
+    #    - 每期最多恶化一档、最多恢复一档
+    #    - M3+ 是吸收态，进入后不再恢复
+    active = active.reset_index(drop=True)
+
+    # 由 PD 派生的两个风险强度：
+    #   risk_intensity：M0 -> M1 的月度概率
+    #   risk_scale    ：相对风险倍数，放大/缩小 M1 及以上的滚动恶化概率
+    risk_intensity = np.clip(active["pd"].to_numpy(dtype=float) * 2.0, 0.005, 0.20)
+    risk_scale = np.clip(active["pd"].to_numpy(dtype=float) / 0.02, 0.5, 3.0)
+
+    stage_code = np.zeros(len(active), dtype=np.int8)
+
+    # 按贷款分组，每笔贷款从 M0 开始逐月转移
+    mob_values = active["mob"].to_numpy(dtype=int)
+    term_values = active["term_months"].to_numpy(dtype=int)
+    for _, group in active.groupby("loan_id", sort=False):
+        indices = group.index.to_numpy()
+        current_stage = 0
+        for position, idx in enumerate(indices):
+            # 放款当月初始状态设为正常
+            if position == 0:
+                stage_code[idx] = 0
+                continue
+            # 达到合同期限后，不再产生新的风险状态转移。
+            # 保留上一期状态，避免零余额贷款在合同结束时新进入 M3+。
+            if mob_values[idx] >= term_values[idx]:
+                stage_code[idx] = current_stage
+                continue
+            u = rng.random()
+            scale = risk_scale[idx]
+            if current_stage == 0:
+                # M0 -> M1
+                p_worsen = min(risk_intensity[idx], 0.20)
+                if u < p_worsen:
+                    current_stage = 1
+            elif current_stage == 1:
+                # M1 -> M0（恢复）；M1 -> M2（恶化）
+                p_cure = 0.25
+                p_worsen = min(0.12 * scale, 0.30)
+                if u < p_cure:
+                    current_stage = 0
+                elif u < p_cure + p_worsen:
+                    current_stage = 2
+            elif current_stage == 2:
+                # M2 -> M1（恢复）；M2 -> M3（恶化）
+                p_cure = 0.12
+                p_worsen = min(0.12 * scale, 0.30)
+                if u < p_cure:
+                    current_stage = 1
+                elif u < p_cure + p_worsen:
+                    current_stage = 3
+            elif current_stage == 3:
+                # M3 -> M2（少量恢复）；M3 -> M3+（恶化）
+                p_cure = 0.03
+                p_worsen = min(0.12 * scale, 0.30)
+                if u < p_cure:
+                    current_stage = 2
+                elif u < p_cure + p_worsen:
+                    current_stage = 4
+            # current_stage == 4（M3+）保持 M3+
+
+            stage_code[idx] = current_stage
+
+    stage_names = np.array(["M0", "M1", "M2", "M3", "M3+"])
+    stage_days = np.array([0, 15, 45, 75, 105], dtype=np.int16)
+    active["stage_code"] = stage_code
+    active["risk_stage"] = stage_names[stage_code]
+    active["overdue_days"] = stage_days[stage_code]
+
+    # 逾期金额只在非 M0 阶段产生，为应还金额的 30%~100%
     active["overdue_amount"] = np.where(
-        active["delinquent"],
+        stage_code > 0,
         (active["due_amount"] * rng.uniform(0.30, 1.0, size=len(active))).round(2),
         0.0,
     )
 
-    def _stage(d: int) -> str:
-        if d <= 0:
-            return "M0"
-        if d <= 30:
-            return "M1"
-        if d <= 60:
-            return "M2"
-        if d <= 90:
-            return "M3"
-        return "M3+"
-
-    active["risk_stage"] = active["overdue_days"].map(_stage)
-
     snapshots = active[
-        ["snapshot_month", "loan_id", "due_amount", "overdue_amount", "overdue_days", "risk_stage", "balance"]
+        [
+            "snapshot_month",
+            "loan_id",
+            "mob",
+            "due_amount",
+            "overdue_amount",
+            "overdue_days",
+            "risk_stage",
+            "balance",
+        ]
     ].copy()
 
     # 4) 贷款状态：按最坏风险阶段回写
@@ -227,7 +295,7 @@ def _snapshot_table(loans: pd.DataFrame, months: list[str], rng: np.random.Gener
             status_by_loan[row.loan_id] = "核销"
         elif w >= 2:
             status_by_loan[row.loan_id] = "逾期"
-        elif month_index[row.loan_month] + row.term_months - 1 <= last_idx:
+        elif month_index[row.loan_month] + row.term_months <= last_idx:
             status_by_loan[row.loan_id] = "结清"
         else:
             status_by_loan[row.loan_id] = "正常"
@@ -260,6 +328,9 @@ def _loss_event_table(
         w_idx = month_index[row.snapshot_month]
         lgd = float(np.clip(LGD_ASSUMPTION * rng.uniform(0.85, 1.15), 0.20, 0.95))
         write_off = float(min(row.balance, round(row.balance * lgd, 2)))
+        # 余额为 0 时没有实际信用敞口，不生成核销事件
+        if write_off <= 0:
+            continue
         write_seq += 1
         rows.append(
             {

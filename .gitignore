@@ -13,6 +13,7 @@ dist/
 # 生成数据与报告
 data/*.db
 data/raw/*.csv
+data/processed/
 reports/*.md
 reports/charts/*.png
 !reports/.gitkeep

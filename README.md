@@ -12,7 +12,8 @@
 1. **指标语义层**：从 0 搭建信贷风险指标语义层，统一 **17 个指标**（业务规模 / 资产质量 / 损失表现 / 客群结构 / 运营效率五类）的口径、来源视图、支持维度、方向与口径限制，SQL 生成、工具、报告与测试共用同一份定义，实现口径可追溯、可校验。
 2. **Agent 规划与工具编排**：实现「自然语言 → `AnalysisPlan`（任务类型 / 指标 / 维度 / 时间窗口 / 工具集）→ **10 个注册工具**编排」的分析链路，覆盖指标查询、趋势、异常诊断、风险归因、客户名单、集中度 5 类任务；LLM Planner 输出受 JSON Schema 约束，规则 Planner 兜底，计划必须通过指标、维度、窗口与工具白名单四重校验。
 3. **异常诊断与风险归因**：基于 MAD 稳健 Z 分数、EWMA 控制图与滚动基线变点检测识别逾期率异常，构建「风险效应 / 结构效应 / 交互效应」归因模型，将逾期率变化分解到行业 × 客户类型 × 新老客，自动输出高风险客户名单与处置建议；演示数据中定位到住宿餐饮行业贡献 65.5% 的逾期率增幅。
-4. **证据验证与执行可靠性**：设计 `evidence_id → 工具参数 → SQL → 结果 → 指标口径快照` 的可回放证据链，用独立 Python 校验器完成数值一致性、口径、时间窗口、归因恒等式与证据覆盖五项检查；按错误类型实现重试 / 重规划 / 停止策略（安全边界永不重试），并把规划、工具、恢复、验证、报告全过程持久化到 SQLite Trace；**127 个自动化测试全部通过**，Agent 行为评测 5 类 50 条用例全部通过。
+4. **证据验证与执行可靠性**：设计 `evidence_id → 工具参数 → SQL → 结果 → 指标口径快照` 的可回放证据链，用独立 Python 校验器完成数值一致性、口径、时间窗口、归因恒等式与证据覆盖五项检查；按错误类型实现重试 / 重规划 / 停止策略（安全边界永不重试），并把规划、工具、恢复、验证、报告全过程持久化到 SQLite Trace；**174 个自动化测试全部通过**，Agent 行为评测 5 类 50 条用例全部通过。
+5. **失败预测与风险感知干预**：从 Trace 反推「决策时点可观测」特征，用 LR / RandomForest / XGBoost / LightGBM 预测下一步执行失败概率（PR-AUC 0.90 vs 常数基线 0.19）；高风险任务自动进入强化校验 / Schema 检查 / 执行前探针，240 任务对照实验显示**最终任务失败率从 46.3% 降到 29.2%（-17.1pp），而固定规则只降 3.3pp**；且 ML 只用 261 次增强（固定规则 469 次）就修复了 111 个缺陷 —— 证明**预测精度比无差别加强校验更关键**，干预代价可控。
 
 ---
 
@@ -152,6 +153,11 @@ python -m risklens trace-show RL-0001
 
 # 6. 运行 Agent 行为评测
 python -m risklens eval --planner rules
+
+# 7. 失败预测与风险感知干预（详见 docs/failure_prediction.md）
+python -m risklens failure-study collect     # 采集带标签的训练数据
+python -m risklens failure-study train       # 训练 + 评估（PR-AUC / 校准 / 特征重要性）
+python -m risklens failure-study intervene   # 四组策略对照实验
 ```
 
 可选 LLM Planner（未配置时自动使用规则 Planner）：
@@ -175,7 +181,7 @@ python -m unittest discover -s tests -t . -v
 pytest
 ```
 
-当前共 **127 个测试**，覆盖指标口径、SQL 安全校验、计划器、工具执行、错误恢复、归因恒等式、证据验证、Trace 与端到端链路。
+当前共 **174 个测试**，覆盖指标口径、SQL 安全校验、计划器、工具执行、错误恢复、归因恒等式、证据验证、Trace、端到端链路，以及失败预测的特征装配、标签语义、泄漏检查与干预修复。
 
 ---
 
@@ -188,20 +194,23 @@ pytest
 │   ├── agent_trace.db           # Agent 执行 Trace（生成）
 │   └── raw/                     # 合成 CSV（生成）
 ├── docs/
-│   └── example_report.md        # 示例分析报告与图表
+│   ├── example_report.md        # 示例分析报告与图表
+│   └── failure_prediction.md    # 失败预测与风险感知干预（4.1~4.5）
 ├── evaluation/
 │   ├── datasets/                # Planning / Tool / SQL / Recovery / Answer 用例
 │   ├── evaluators/              # 五类评测器
 │   └── run_eval.py              # 评测入口
 ├── reports/                     # 自动生成的 Markdown 报告与图表
 ├── scripts/
-│   └── build_db.py              # 数据构建入口
+│   ├── build_db.py              # 数据构建入口
+│   └── run_failure_study.py     # 失败预测研究流水线
 ├── sql/
 │   └── schema.sql               # 维表 / 事实表 / 分析视图 DDL
 ├── src/risklens/
 │   ├── agent/                   # Planner、Executor、恢复、结论生成
 │   ├── analysis/                # 统计、趋势、异常、归因、集中度、损失、验证
 │   ├── data/generate.py         # 合成数据生成（含异常注入）
+│   ├── failure/                 # 失败预测：特征、标签、建模、干预
 │   ├── nl2sql/                  # 问题解析、SQL 生成、安全校验
 │   ├── report/                  # Markdown 渲染与图表
 │   ├── semantic/                # 指标目录与 Schema 注册表
@@ -210,7 +219,7 @@ pytest
 │   ├── cli.py                   # 命令行入口
 │   ├── config.py                # 路径、预算与 LLM 配置
 │   └── db.py                    # 只读数据库连接
-└── tests/                       # 127 个单元 / 集成测试
+└── tests/                       # 174 个单元 / 集成测试
 ```
 
 ---

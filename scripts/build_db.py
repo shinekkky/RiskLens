@@ -19,11 +19,10 @@ from risklens.data.generate import generate_all  # noqa: E402
 def main() -> None:
     parser = argparse.ArgumentParser(description="构建 RiskLens 演示数据")
     parser.add_argument("--loans", type=int, default=6000, help="贷款笔数")
-    parser.add_argument("--ab-users", type=int, default=100_000, help="A/B 实验用户数")
     parser.add_argument("--seed", type=int, default=42, help="随机种子")
     args = parser.parse_args()
 
-    summary = generate_all(n_loans=args.loans, n_ab_users=args.ab_users, seed=args.seed)
+    summary = generate_all(n_loans=args.loans, seed=args.seed)
     print("数据生成完成：")
     for key, value in summary.items():
         print(f"  {key:<10} {value}")

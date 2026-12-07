@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from ..analysis.validation import ValidationResult  # noqa: F401  (类型文档用)
 from ..semantic.catalog import get_metric
@@ -34,8 +34,8 @@ class AnalysisPlan:
     required_tools: list[str] = field(default_factory=list)
     rationale: str = ""
     planner: str = "rules"
-    start_month: Optional[str] = None
-    end_month: Optional[str] = None
+    start_month: str | None = None
+    end_month: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -108,13 +108,17 @@ class AgentState:
     results: dict[str, ToolResult] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
     recommendations: list[str] = field(default_factory=list)
-    validation: Optional[dict] = None
+    validation: dict | None = None
     errors: list[dict] = field(default_factory=list)
     retries: list[dict] = field(default_factory=list)
+    #: 每个已执行工具步骤的摘要，供失败预测构造「决策时点之前」的历史特征
+    step_log: list[dict] = field(default_factory=list)
+    #: 每次风险决策的快照（特征 + 判定），供采集端配对特征与执行结果
+    risk_decisions: list[dict] = field(default_factory=list)
     replanned: bool = False
     charts: dict = field(default_factory=dict)
     report_md: str = ""
-    report_path: Optional[Path] = None
+    report_path: Path | None = None
     status: str = "running"
     started_at: float = field(default_factory=time.perf_counter)
     step_count: int = 0
@@ -134,8 +138,32 @@ class AgentState:
     def elapsed_seconds(self) -> float:
         return time.perf_counter() - self.started_at
 
-    def result(self, tool_name: str) -> Optional[ToolResult]:
+    def result(self, tool_name: str) -> ToolResult | None:
         return self.results.get(tool_name)
+
+    def record_step(
+        self,
+        *,
+        tool_name: str,
+        status: str,
+        error_type: str = "",
+        latency_ms: float = 0.0,
+        row_count: int = 0,
+        attempt: int = 1,
+        recovered: bool = False,
+    ) -> None:
+        """记录一步的执行摘要（供失败预测使用）。"""
+        self.step_log.append(
+            {
+                "tool_name": tool_name,
+                "status": status,
+                "error_type": error_type,
+                "latency_ms": latency_ms,
+                "row_count": row_count,
+                "attempt": attempt,
+                "recovered": recovered,
+            }
+        )
 
 
 @dataclass
@@ -149,16 +177,18 @@ class AgentResult:
     window: dict
     findings: list[dict]
     recommendations: list[str]
-    validation: Optional[dict]
+    validation: dict | None
     report_md: str
-    report_path: Optional[Path]
+    report_path: Path | None
     trace: list[dict]
     evidence: list[dict]
     tool_results: dict[str, dict]
     charts: dict = field(default_factory=dict)
-    error: Optional[str] = None
+    error: str | None = None
     data_start: str = ""
     data_end: str = ""
+    #: 风险决策快照（决策时点特征 + 判定）
+    risk_decisions: list[dict] = field(default_factory=list)
 
     def facts(self) -> list[dict]:
         return [f for f in self.findings if f["kind"] == FINDING_FACT]

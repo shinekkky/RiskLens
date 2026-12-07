@@ -42,14 +42,16 @@ CREATE TABLE fact_loan (
 -- 风险快照事实表（贷款 × 月份粒度，月末快照）
 -- ------------------------------------------------------------
 CREATE TABLE fact_risk_snapshot (
-    snapshot_month TEXT NOT NULL,  -- YYYY-MM
+    snapshot_month TEXT NOT NULL,  -- YYYY-MM，月末快照所属月份
     loan_id        TEXT NOT NULL,
+    mob            INTEGER NOT NULL, -- 放款所在月份为 MOB0，之后每月递增
     due_amount     REAL NOT NULL,  -- 当期应还金额
     overdue_amount REAL NOT NULL,  -- 当期逾期金额
     overdue_days   INTEGER NOT NULL,
     risk_stage     TEXT NOT NULL,  -- M0 / M1 / M2 / M3 / M3+
     balance        REAL NOT NULL,  -- 在贷余额（EAD）
-    PRIMARY KEY (snapshot_month, loan_id)
+    PRIMARY KEY (snapshot_month, loan_id),
+    CHECK (mob >= 0)
 );
 
 -- ------------------------------------------------------------
@@ -97,6 +99,7 @@ CREATE VIEW v_loan_risk AS
 SELECT
     s.snapshot_month,
     s.loan_id,
+    s.mob,
     l.customer_id,
     l.customer_type,
     l.loan_date,

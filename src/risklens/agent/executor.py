@@ -8,13 +8,11 @@ from __future__ import annotations
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 
 from ..config import DB_PATH, REPORTS_DIR
 from ..db import query_df
-from ..nl2sql.parser import INTENT_CUSTOMER
 from ..report.charts import (
     plot_contribution,
     plot_segment_comparison,
@@ -25,7 +23,6 @@ from ..report.charts import (
 from ..report.markdown import render_risk_report
 from ..semantic.catalog import METRICS, find_metric
 from ..tools import (
-    EvidenceStore,
     ToolContext,
     ToolResult,
     default_registry,
@@ -33,14 +30,13 @@ from ..tools import (
 from ..tracing import TraceRecorder
 from .narrative import build_findings
 from .planner import Planner, PlannerUnavailable, RuleBasedPlanner
-from .prompts import TASK_COMPREHENSIVE, TASK_LABELS, TASK_METRIC_QUERY, TASK_TREND
+from .prompts import TASK_LABELS, TASK_METRIC_QUERY, TASK_TREND
 from .recovery import ACTION_REPLAN, ACTION_RETRY, RecoveryManager
 from .retry_policy import RetryPolicy
 from .state import (
     FINDING_HYPOTHESIS,
     AgentResult,
     AgentState,
-    AnalysisPlan,
     Finding,
     findings_to_dicts,
 )
@@ -65,8 +61,10 @@ class AgentExecutor:
         db_path: Path | str = DB_PATH,
         reports_dir: Path | str = REPORTS_DIR,
         registry=None,
-        planner: Optional[Planner] = None,
-        recorder: Optional[TraceRecorder] = None,
+        planner: Planner | None = None,
+        recorder: TraceRecorder | None = None,
+        risk_gate=None,
+        validator=None,
     ):
         self.db_path = Path(db_path)
         self.reports_dir = Path(reports_dir)
@@ -76,6 +74,9 @@ class AgentExecutor:
         self.recorder = recorder or TraceRecorder()
         self.policy = RetryPolicy()
         self.recovery = RecoveryManager(self.policy)
+        # 4.5 风险感知执行：门控为 None 时行为与原实现完全一致
+        self.risk_gate = risk_gate
+        self.validator = validator
         self._data_start = ""
         self._data_end = ""
 
@@ -87,7 +88,7 @@ class AgentExecutor:
         question: str,
         *,
         write_report: bool = True,
-        planner_mode: Optional[str] = None,
+        planner_mode: str | None = None,
     ) -> AgentResult:
         planner = Planner(mode=planner_mode) if planner_mode else self.planner
         task_id = self.recorder.start_task(question, planner="auto")
@@ -263,6 +264,7 @@ class AgentExecutor:
             charts=state.charts,
             data_start=data_start,
             data_end=data_end,
+            risk_decisions=list(state.risk_decisions),
         )
 
     # ------------------------------------------------------------------
@@ -355,7 +357,7 @@ class AgentExecutor:
         arguments: dict,
         state: AgentState,
         context: ToolContext,
-    ) -> Optional[ToolResult]:
+    ) -> ToolResult | None:
         attempt = 1
         current_arguments = dict(arguments)
         while True:
@@ -369,12 +371,25 @@ class AgentExecutor:
                 )
                 return None
 
+            # 4.5 决策点：故障注入 -> 风险门控 -> 低风险走常规路径，
+            # 高风险走强化校验。
+            # 注入必须在门控**之前**：注入模拟的是"这个任务本身有缺陷"，
+            # 执行前校验正是为了发现这类缺陷并修复它。若注入发生在校验之后，
+            # 校验看到的永远是干净参数，干预必然零收益。
+            if context.fault_hook is not None:
+                context.fault_hook(tool_name, current_arguments)
+
+            current_arguments, decision_seq = self._apply_risk_control(
+                tool_name, current_arguments, state, context
+            )
+
             tool = self.registry.get(tool_name)
             started = time.perf_counter()
             result = tool.execute(current_arguments, context)
             latency = (time.perf_counter() - started) * 1000
             state.step_count += 1
             step_input = dict(current_arguments)
+            step_input["_decision_seq"] = decision_seq
             if result.evidence_ids:
                 evidence = context.evidence.get(result.evidence_ids[0])
                 if evidence and evidence.sql:
@@ -389,6 +404,14 @@ class AgentExecutor:
                 status="success" if result.success else "failed",
                 latency_ms=latency,
                 error=result.error,
+                attempt=attempt,
+            )
+            state.record_step(
+                tool_name=tool_name,
+                status="success" if result.success else "failed",
+                error_type=result.error_type or "",
+                latency_ms=latency,
+                row_count=self._row_count(result),
                 attempt=attempt,
             )
             if result.success:
@@ -441,6 +464,140 @@ class AgentExecutor:
                 continue
 
             return result
+
+    # ------------------------------------------------------------------
+    # 4.5 风险感知执行
+    # ------------------------------------------------------------------
+    def _apply_risk_control(
+        self,
+        tool_name: str,
+        arguments: dict,
+        state: AgentState,
+        context: ToolContext,
+    ) -> tuple[dict, int]:
+        """在执行前做风险判定，并在高风险时执行强化校验。
+
+        没有配置 risk_gate 时直接返回原参数，保证默认行为不变。
+        返回 (参数, 决策序号)；决策序号用于把特征与执行结果一一配对。
+        """
+        if self.risk_gate is None:
+            return arguments, -1
+
+        from ..failure.features import RiskContext, build_features
+
+        ctx = RiskContext(
+            task_type=state.plan.task_type,
+            metric_id=state.plan.metric_id,
+            planner=state.planner,
+            question=state.question,
+            dimensions=list(state.plan.dimensions),
+            filters=dict(state.plan.filters),
+            window_months=int(state.windows.get("months") or 0),
+            required_tools=list(state.plan.required_tools),
+            tool_name=tool_name,
+            arguments=dict(arguments),
+            data_start=self._data_start,
+            data_end=self._data_end,
+            prior_steps=self._prior_steps(state),
+            step_index=len(state.step_log),
+            elapsed_ms_before=state.elapsed_seconds() * 1000,
+            agent_tool_calls=len(state.step_log),
+            agent_recovery_used=bool(state.retries),
+        )
+        features = build_features(ctx)
+        decision = self.risk_gate.decide(features)
+
+        decision_seq = len(state.risk_decisions)
+        state.risk_decisions.append(
+            {
+                "seq": decision_seq,
+                "tool_name": tool_name,
+                "features": features,
+                "decision": decision.to_dict(),
+                "arguments": dict(arguments),
+            }
+        )
+
+        self.recorder.step(
+            state.task_id,
+            "risk_gate",
+            tool_name=tool_name,
+            input={
+                "seq": decision_seq,
+                "action": decision.action,
+                "risk_score": round(decision.risk_score, 6),
+                "source": decision.source,
+                "features": features,
+            },
+            output_summary=decision.reason,
+            status="success",
+            latency_ms=0.0,
+        )
+
+        if not decision.enhanced or self.validator is None:
+            return arguments, decision_seq
+
+        # 高风险：强化校验 / Schema 检查 / 执行前验证
+        result = self.validator.inspect(
+            tool_name,
+            arguments,
+            data_start=self._data_start,
+            data_end=self._data_end,
+            metric_id=state.plan.metric_id,
+            intensity=decision.intensity,
+        )
+        if result.changed:
+            self.recorder.step(
+                state.task_id,
+                "precheck",
+                tool_name=tool_name,
+                input={
+                    "seq": decision_seq,
+                    "intensity": result.intensity,
+                    "defects": [d.to_dict() for d in result.defects],
+                },
+                output_summary=(
+                    f"执行前发现 {len(result.defects)} 个问题"
+                    f"（强度 {result.intensity}），"
+                    f"探针 {result.probes_used} 次，参数已修正"
+                ),
+                status="success",
+                latency_ms=0.0,
+            )
+            return result.fixed_arguments, decision_seq
+        return arguments, decision_seq
+
+    @staticmethod
+    def _prior_steps(state: AgentState):
+        from ..failure.features import PriorStep
+
+        return [
+            PriorStep(
+                tool_name=item.get("tool_name", ""),
+                status=item.get("status", "success"),
+                error_type=item.get("error_type", ""),
+                latency_ms=float(item.get("latency_ms", 0.0)),
+                row_count=int(item.get("row_count", 0)),
+                attempt=int(item.get("attempt", 1)),
+                recovered=bool(item.get("recovered", False)),
+            )
+            for item in state.step_log
+        ]
+
+    @staticmethod
+    def _row_count(result: ToolResult) -> int:
+        data = result.data or {}
+        if "row_count" in data:
+            try:
+                return int(data["row_count"])
+            except (TypeError, ValueError):
+                return 0
+        if "records" in data:
+            try:
+                return len(data["records"])
+            except TypeError:
+                return 0
+        return 0
 
     def _replan(
         self,

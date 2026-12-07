@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 
 def to_jsonable(value: Any) -> Any:
@@ -157,6 +157,9 @@ class ToolContext:
     data_end: str
     evidence: EvidenceStore
     task_id: str
+    #: 故障注入钩子（仅采集端使用）。返回 None 表示正常执行；
+    #: 抛出异常则模拟一次真实的工具失败，走既有错误分类与恢复链路。
+    fault_hook: Optional[Callable[[str, dict], None]] = None
 
     def add_evidence(self, **kwargs: Any) -> Evidence:
         return self.evidence.add(task_id=self.task_id, **kwargs)

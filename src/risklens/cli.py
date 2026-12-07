@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .agent import RiskLensAgent
 from .config import DB_PATH
-from .semantic.catalog import CATEGORY_ORDER, list_metrics, metrics_by_category
+from .semantic.catalog import CATEGORY_ORDER, metrics_by_category
 
 
 def _setup_stdout() -> None:
@@ -226,6 +226,13 @@ def cmd_eval(args) -> int:
     return 0
 
 
+def cmd_failure_study(args) -> int:
+    """失败预测研究流水线（采集 / 训练 / 干预对照）。"""
+    from .failure.cli import run_study
+
+    return run_study(args.action, args)
+
+
 def cmd_serve(args) -> int:
     from .web.server import serve
 
@@ -282,6 +289,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8000)
     p_serve.set_defaults(func=cmd_serve)
+
+    p_failure = sub.add_parser(
+        "failure-study",
+        help="失败预测与风险感知干预研究（采集 / 训练 / 干预对照）",
+    )
+    p_failure.add_argument(
+        "action",
+        choices=["collect", "train", "intervene"],
+        help="collect=采集训练数据，train=训练评估，intervene=干预对照实验",
+    )
+    p_failure.add_argument("--db", type=Path, default=DB_PATH, help="分析库路径")
+    p_failure.add_argument("--trace-db", type=Path, default=Path("data/processed/failure_trace.db"))
+    p_failure.add_argument("--dataset", type=Path, default=Path("data/processed/failure_dataset.csv"))
+    p_failure.add_argument("--model-out", type=Path, default=Path("data/processed/failure_model.json"))
+    p_failure.add_argument("--rate", type=float, default=0.18, help="基础故障注入概率")
+    p_failure.add_argument("--workload-size", type=int, default=240, help="工作负载任务数")
+    p_failure.add_argument("--model", default="lightgbm", help="最终模型类型")
+    p_failure.add_argument("--target", default="step_failed", help="最终模型的训练目标")
+    p_failure.add_argument("--threshold", type=float, default=0.5, help="门控阈值")
+    p_failure.add_argument("--folds", type=int, default=5, help="交叉验证折数")
+    p_failure.set_defaults(func=cmd_failure_study)
 
     return parser
 
